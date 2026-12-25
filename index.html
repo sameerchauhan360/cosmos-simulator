@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>COSMOS — One Seamless Universe</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Full-bleed unobstructed 3D WebGL Continuous Universe Viewport -->
+      <div id="viewport" class="viewport" aria-label="3D Universe Simulation Viewport"></div>
+      <div id="vignette" class="vignette" aria-hidden="true"></div>
+      <div id="label-layer" class="label-layer" aria-hidden="false"></div>
+
+      <!-- Minimalist Top-Left Typographic Location Readout -->
+      <header class="corner-title">
+        <h1>COSMOS</h1>
+        <span id="location-readout" class="corner-sub">SOLAR SYSTEM · 0.0 kly FROM CORE</span>
+      </header>
+
+      <!-- Minimalist Top-Right Action Triggers (drawers start collapsed!) -->
+      <nav class="corner-actions" aria-label="Inspector and Sandbox Triggers">
+        <button id="btn-audio" type="button" class="pill-trigger pill-icon" title="Toggle Cosmic Soundscape" aria-pressed="false">
+          🔇
+        </button>
+        <button id="btn-open-left" type="button" class="pill-trigger" aria-expanded="false" aria-controls="left-panel">
+          Controls
+        </button>
+        <button id="btn-open-right" type="button" class="pill-trigger" aria-expanded="false" aria-controls="right-panel">
+          Telemetry
+        </button>
+        <button id="btn-guide" type="button" class="pill-trigger pill-icon" title="Navigation &amp; Physics Guide">
+          ?
+        </button>
+      </nav>
+
+      <!-- Ultra-Minimal Bottom Transport Strip (NO preset tabs — one continuous universe!) -->
+      <footer class="cinema-dock">
+        <div class="dock-row">
+          <div class="dock-transport">
+            <button id="btn-reverse" type="button" class="dock-btn" title="Reverse Time">⇄</button>
+            <button id="btn-play" type="button" class="dock-btn dock-play" title="Play / Pause (Space)">⏸</button>
+            <button id="btn-reset" type="button" class="dock-btn" title="Reset Universe (R)">↺</button>
+            <label class="dock-speed" for="speed-slider" title="Time Speed Multiplier">
+              <input id="speed-slider" type="range" min="-2" max="2.5" step="0.05" value="0" aria-label="Simulation speed multiplier" />
+              <span id="speed-label" class="mono">1.0×</span>
+            </label>
+            <span class="dock-sep" aria-hidden="true"></span>
+            <span id="sim-time" class="dock-time mono">t = 0.00 yr</span>
+            <span id="flight-readout" class="dock-flight mono">FREE FLIGHT READY</span>
+          </div>
+        </div>
+        <div id="status-readout" class="dock-hint">
+          Left-Drag: 3D Orbit · Right-Drag: Free-Look 360° · Scroll: Warp · WASD + Q/E + Shift: Fly · Double-Click: Glide To
+        </div>
+      </footer>
+
+      <!-- Left Slide-Out Drawer: Sandbox & Physics Engine -->
+      <aside id="left-panel" class="drawer drawer-left" hidden aria-label="Sandbox and Physics Engine Controls">
+        <div class="drawer-head">
+          <h2>Engine &amp; Sandbox</h2>
+          <button id="toggle-left" type="button" class="dock-btn" aria-label="Close Controls">✕</button>
+        </div>
+        <div class="drawer-body">
+          <section class="panel-section">
+            <h3>Interaction Mode</h3>
+            <div class="segmented" role="radiogroup" aria-label="Cursor Mode">
+              <button id="mode-inspect" type="button" class="seg-btn is-active">Free Fly / Orbit</button>
+              <button id="mode-spawn" type="button" class="seg-btn">Slingshot Spawn</button>
+            </div>
+            <p id="spawn-hint" class="hint-text">
+              Fly freely anywhere in the universe, or click any object to inspect it.
+            </p>
+            <label class="field-stack" for="spawn-template">
+              <span>Spawn Into Nearest System</span>
+              <select id="spawn-template">
+                <option value="planet">Terrestrial Planet (1 M⊕)</option>
+                <option value="gas_giant">Gas Giant (1 M♃)</option>
+                <option value="red_dwarf">Red Dwarf Star (0.2 M☉)</option>
+                <option value="sun_star">Sun-like G2V Star (1.0 M☉)</option>
+                <option value="hypergiant">Blue Hypergiant (25 M☉)</option>
+                <option value="white_dwarf">White Dwarf (1.1 M☉)</option>
+                <option value="neutron_star">Neutron Star / Pulsar (1.6 M☉)</option>
+                <option value="black_hole">Stellar Black Hole (15 M☉)</option>
+                <option value="smbh">Supermassive Black Hole (10⁶ M☉)</option>
+              </select>
+            </label>
+            <label class="field-stack" for="spawn-mass-mult">
+              <span>Mass Multiplier: <strong id="spawn-mass-val" class="mono">1.0×</strong></span>
+              <input id="spawn-mass-mult" type="range" min="-1" max="2" step="0.05" value="0" />
+            </label>
+            <label class="check-row" for="spawn-auto-orbit">
+              <input id="spawn-auto-orbit" type="checkbox" checked />
+              <span>Auto-Circular Orbit (on click)</span>
+            </label>
+          </section>
+
+          <section class="panel-section">
+            <h3>Numerical Astrophysics</h3>
+            <p id="active-region-note" class="hint-text">Applying to nearest system: Solar System</p>
+            <label class="field-stack" for="integrator-select">
+              <span>N-Body Integrator</span>
+              <select id="integrator-select">
+                <option value="yoshida4">Yoshida 4th-Order (Symplectic)</option>
+                <option value="verlet">Velocity Verlet 2nd-Order</option>
+                <option value="rk4">Runge-Kutta 4 (RK4)</option>
+              </select>
+            </label>
+            <label class="field-stack" for="collision-select">
+              <span>Close Encounters</span>
+              <select id="collision-select">
+                <option value="disrupt">Tidal Disruption &amp; Accretion</option>
+                <option value="merge">Inelastic Momentum Merger</option>
+                <option value="elastic">Elastic Collision Bounce</option>
+                <option value="none">Pass-Through (Pure Gravity)</option>
+              </select>
+            </label>
+            <label class="check-row" for="chk-1pn">
+              <input id="chk-1pn" type="checkbox" />
+              <span>1PN Relativistic Precession</span>
+            </label>
+            <label class="check-row" for="chk-evol">
+              <input id="chk-evol" type="checkbox" />
+              <span>Accelerate Stellar Evolution</span>
+            </label>
+          </section>
+
+          <section class="panel-section">
+            <h3>Known Universe Atlas (38 Objects)</h3>
+            <p class="hint-text">Star systems, moons, quasars, GW mergers, kilonova, TDE, proto-disks, dark nebulae, clusters &amp; galaxies.</p>
+            <div id="atlas-list" class="atlas-list"></div>
+          </section>
+
+          <section class="panel-section">
+            <h3>Cosmic Epoch Timeline (ΛCDM)</h3>
+            <label class="field-stack" for="epoch-slider">
+              <span id="epoch-label">Present Day · 13.8 Gyr (z = 0.00)</span>
+              <input id="epoch-slider" type="range" min="0" max="1" step="0.005" value="0.5" />
+            </label>
+          </section>
+
+          <section class="panel-section">
+            <h3>Tour, Capture &amp; Persistence</h3>
+            <div class="action-row">
+              <button id="btn-tour" type="button" class="btn-small">▶ Cinematic Tour</button>
+              <button id="btn-capture" type="button" class="btn-small">📷 PNG</button>
+              <button id="btn-save" type="button" class="btn-small">Save JSON</button>
+              <button id="btn-load" type="button" class="btn-small">Load JSON</button>
+              <input id="file-load" type="file" accept="application/json" hidden />
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h3>Visual Layers</h3>
+            <label class="check-row" for="chk-trails">
+              <input id="chk-trails" type="checkbox" checked />
+              <span>Hairline Orbit Trails</span>
+            </label>
+            <label class="check-row" for="chk-labels">
+              <input id="chk-labels" type="checkbox" />
+              <span>Local Body Labels (L)</span>
+            </label>
+            <label class="check-row" for="chk-grid">
+              <input id="chk-grid" type="checkbox" />
+              <span>Spacetime Gravity Well Grid (G)</span>
+            </label>
+            <label class="check-row" for="chk-hz">
+              <input id="chk-hz" type="checkbox" />
+              <span>Habitable Zone Ring</span>
+            </label>
+            <label class="check-row" for="chk-vel">
+              <input id="chk-vel" type="checkbox" />
+              <span>Velocity Vectors</span>
+            </label>
+            <label class="check-row" for="chk-warp">
+              <input id="chk-warp" type="checkbox" checked />
+              <span>Relativistic Warp Effects</span>
+            </label>
+            <label class="field-stack" for="bloom-slider">
+              <span>HDR Bloom: <strong id="bloom-val" class="mono">0.44</strong></span>
+              <input id="bloom-slider" type="range" min="0" max="1.6" step="0.02" value="0.44" />
+            </label>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Right Slide-Out Drawer: Telemetry & Inspector -->
+      <aside id="right-panel" class="drawer drawer-right" hidden aria-label="Astrophysics Telemetry and Body Inspector">
+        <div class="drawer-head">
+          <h2>Telemetry &amp; Inspector</h2>
+          <button id="toggle-right" type="button" class="dock-btn" aria-label="Close Telemetry">✕</button>
+        </div>
+        <div class="drawer-body">
+          <section class="panel-section">
+            <div class="inspector-title-row">
+              <h3 id="insp-name">No Target Selected</h3>
+              <span id="insp-badge" class="pill-badge">Select object</span>
+            </div>
+            <p id="insp-desc" class="hint-text">Click any planet, star, black hole, or galaxy in the sky to inspect telemetry. Double-click to fly there.</p>
+            <div id="insp-actions" class="action-row" hidden>
+              <button id="btn-fly" type="button" class="btn-small">Fly To Target</button>
+              <button id="btn-supernova" type="button" class="btn-small btn-warn" hidden>Trigger Supernova</button>
+              <button id="btn-delete" type="button" class="btn-small btn-danger" hidden>Delete</button>
+            </div>
+            <dl id="insp-grid" class="telemetry-grid"></dl>
+          </section>
+
+          <section class="panel-section">
+            <h3>Nearest System Conservation</h3>
+            <dl id="sys-telemetry" class="telemetry-grid"></dl>
+            <div class="chart-wrap">
+              <div class="chart-header">
+                <span id="chart-title">Energy Drift log₁₀(|ΔE/E₀|)</span>
+                <span id="fps-readout" class="mono">60 FPS</span>
+              </div>
+              <canvas id="telemetry-chart" width="270" height="105"></canvas>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h3>Event Log</h3>
+            <ul id="event-log" class="event-log">
+              <li class="event-empty">No events recorded yet.</li>
+            </ul>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Native Modal Dialog: Guide -->
+    <dialog id="guide-dialog" closedby="any" aria-labelledby="guide-title">
+      <div class="dialog-head">
+        <h1 id="guide-title">COSMOS — Navigating One Continuous Universe</h1>
+        <form method="dialog">
+          <button type="submit" class="dock-btn" aria-label="Close guide" autofocus>✕</button>
+        </form>
+      </div>
+      <div class="dialog-body">
+        <p>
+          Everything exists simultaneously inside <strong>one vast, seamless 3D universe</strong> using a
+          double-precision floating-origin engine. There are no loading screens or separate modes—just zoom out
+          or pilot directly from Earth past Saturn, across the Milky Way's spiral arms to Sagittarius A*,
+          TRAPPIST-1, Kepler-16, Betelgeuse, or out into intergalactic space toward Andromeda (M31), Triangulum,
+          Virgo A (M87), and the Sombrero Galaxy!
+        </p>
+        <h3>Piloting &amp; Exploration</h3>
+        <ul>
+          <li><strong>Drag Left Mouse:</strong> Orbit locked target (or free-look while flying).</li>
+          <li><strong>Mouse Wheel:</strong> Exponential warp zoom from planetary clouds to intergalactic space.</li>
+          <li><strong>WASD / Arrows + Q / E:</strong> Pilot freely anywhere! Speed adapts automatically to your distance. Hold <code>Shift</code> for hyperdrive boost.</li>
+          <li><strong>Double-Click:</strong> Smoothly glide straight to any planet, star, distant interstellar beacon, or galaxy.</li>
+          <li><strong>Shortcuts:</strong> <code>Space</code> Play/Pause · <code>L</code> Local Labels · <code>G</code> Spacetime Gravity Grid · <code>R</code> Reset Universe.</li>
+        </ul>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
