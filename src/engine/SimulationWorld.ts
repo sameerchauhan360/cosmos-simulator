@@ -91,11 +91,11 @@ export class SimulationWorld {
     const requestedTotalDt = this.config.dt * this.config.timeDirection * Math.max(1, this.config.substeps);
     // Safety cap per substep so inner planets (Mercury P = 0.24 yr) NEVER explode or get ejected at high time warp!
     // Max safe step ~0.0035 yr (~1.3 days -> ~69 steps per Mercury orbit!).
-    const maxSafeSubDt = this.config.units === 'au_yr_msun' ? 0.0035 : 0.8;
+    const maxSafeSubDt = this.config.units === 'au_yr_msun' ? 0.004 : 0.8;
     const minSubsteps = Math.max(1, this.config.substeps);
     const neededSubsteps = Math.ceil(Math.abs(requestedTotalDt) / maxSafeSubDt);
-    // Cap total substeps per animation frame at 32 so frame rate stays silky smooth while remaining rock-solid!
-    const substeps = Math.min(32, Math.max(minSubsteps, neededSubsteps));
+    // Cap total substeps per frame at 16 so 60 FPS holds rock-solid even at max time warp!
+    const substeps = Math.min(16, Math.max(minSubsteps, neededSubsteps));
     const maxTotalPerFrame = substeps * maxSafeSubDt;
     const clampedTotalDt = Math.sign(requestedTotalDt) * Math.min(Math.abs(requestedTotalDt), maxTotalPerFrame);
     const dt = clampedTotalDt / substeps;

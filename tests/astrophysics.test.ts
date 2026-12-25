@@ -222,4 +222,29 @@ describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
     expect(kerrISCORadiusInRs(0)).toBeCloseTo(3.0, 5);
     expect(kerrISCORadiusInRs(0.998)).toBeCloseTo(0.618, 2);
   });
+
+  it('keeps Sun pinned at barycenter and preserves Mercury & Venus at maximum 316x speed', () => {
+    const cosmos = new CosmosEngine();
+    const solar = cosmos.getRegion('solar_system')!;
+    solar.world.config.dt = 0.0025 * 316; // max slider value (10^2.5)
+    for (let i = 0; i < 200; i++) {
+      solar.world.stepFrame();
+    }
+
+    const sun = solar.world.bodies.find((b) => b.id === 'sun')!;
+    expect(Math.hypot(sun.x, sun.y, sun.z)).toBeLessThan(0.03);
+
+    const checkSurvivesAtA = (id: string, expectedA: number) => {
+      const b = solar.world.bodies.find((x) => x.id === id && x.alive);
+      expect(b).toBeDefined();
+      const orb = computeOrbitalElements(b!, solar.world.bodies, solar.world.config)!;
+      expect(orb.bound).toBe(true);
+      expect(orb.semiMajorAxis).toBeCloseTo(expectedA, 1);
+    };
+
+    checkSurvivesAtA('mercury', 0.387);
+    checkSurvivesAtA('venus', 0.723);
+    checkSurvivesAtA('earth', 1.0);
+    checkSurvivesAtA('mars', 1.524);
+  }, 15000);
 });

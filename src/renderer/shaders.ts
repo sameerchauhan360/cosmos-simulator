@@ -470,10 +470,11 @@ export function createGalaxyPointsMaterial(baseSize = 2.6, additive = true): THR
         vAlpha = aAlpha;
         vec3 p = position;
         if (uDiffRot > 0.0) {
-          // Real flat galactic rotation curve: ω(r) = v0 / sqrt(r^2 + r_core^2) -> inner orbits faster than outer arms!
+          // Real differential flat rotation curve: ω(r) = v0 / sqrt(r^2 + r_core^2)
+          // Gentle cyclic phase clamp prevents artificial over-winding into concentric rings over long sessions!
           float r = length(p.xz);
           float omega = uDiffRot / sqrt(r * r + uCoreRadius * uCoreRadius);
-          float ang = omega * uTime;
+          float ang = omega * mod(uTime, 120.0);
           float c = cos(ang);
           float s = sin(ang);
           p = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
@@ -527,7 +528,7 @@ export function createNebulaPointsMaterial(tex: THREE.Texture): THREE.ShaderMate
         if (uDiffRot > 0.0) {
           float r = length(p.xz);
           float omega = uDiffRot / sqrt(r * r + uCoreRadius * uCoreRadius);
-          float ang = omega * uTime;
+          float ang = omega * mod(uTime, 120.0);
           float c = cos(ang);
           float s = sin(ang);
           p = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);

@@ -4,7 +4,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { computeGMSTRad, EARTH_OBLIQUITY_RAD, REAL_RADII_AU, REAL_ROTATION_HOURS } from '../engine/ephemeris.ts';
+import { computeGMSTRad, computeMoonRelativeStateAU, EARTH_OBLIQUITY_RAD, REAL_RADII_AU, REAL_ROTATION_HOURS } from '../engine/ephemeris.ts';
 import type { Body } from '../engine/types.ts';
 import { getG, kerrISCORadiusInRs } from '../engine/units.ts';
 import { createRaymarchedBlackHoleMaterial } from '../renderer/blackHoleShader.ts';
@@ -193,6 +193,8 @@ export class SeamlessRenderer {
   private bodyLabels = new Map<string, HTMLButtonElement>();
   private cosmicWebGroup: THREE.Group;
   private kuiperOortGroup: THREE.Group | null = null;
+  private kuiperPointsMat: THREE.ShaderMaterial | null = null;
+  private moonRingTimer = 0;
   private cmbMat: THREE.ShaderMaterial;
   private milkyWayTex: THREE.Texture | null = null;
   private warpPass: ShaderPass;
@@ -430,7 +432,10 @@ export class SeamlessRenderer {
       t.needsUpdate = true;
     });
     const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(130000, 48, 32), createSkyboxMaterial(this.milkyWayTex));
-    skyMesh.rotation.x = 0.52;
+    // Align equirectangular Galactic Center bulge (u=0.5, -X in SphereGeometry) directly onto -Z (Sagittarius A*!)
+    skyMesh.rotation.order = 'YXZ';
+    skyMesh.rotation.y = Math.PI / 2;
+    skyMesh.rotation.x = 0.0;
     skyMesh.frustumCulled = false;
     this.scene.add(skyMesh);
   }
@@ -528,6 +533,8 @@ export class SeamlessRenderer {
     for (const gv of this.galaxyVisuals.values()) { this.scene.remove(gv.root); gv.labelBtn.remove(); }
     this.galaxyVisuals.clear();
     if (this.kuiperOortGroup) { this.scene.remove(this.kuiperOortGroup); this.kuiperOortGroup = null; }
+    this.kuiperPointsMat = null;
+    this.moonRingTimer = 0;
     this.moonOrbits = [];
     for (const bl of this.bodyLabels.values()) bl.remove();
     this.bodyLabels.clear();
@@ -574,7 +581,10 @@ export class SeamlessRenderer {
     geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
     geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
-    grp.add(new THREE.Points(geo, createGalaxyPointsMaterial(1.05, true)));
+    this.kuiperPointsMat = createGalaxyPointsMaterial(1.05, true);
+    this.kuiperPointsMat.uniforms.uDiffRot.value = 14.0;
+    this.kuiperPointsMat.uniforms.uCoreRadius.value = 55.0;
+    grp.add(new THREE.Points(geo, this.kuiperPointsMat));
     return grp;
   }
 
@@ -612,15 +622,24 @@ export class SeamlessRenderer {
       const bh1 = new THREE.Mesh(this.sphereGeo, new THREE.MeshBasicMaterial({ color: '#000000' }));
       bh1.scale.setScalar(1.9);
       bh1.position.set(4.5, 0, 0);
-      const ring1 = new THREE.Sprite(new THREE.SpriteMaterial({ map: getStarGlowTexture(), color: '#60a5fa', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-      ring1.scale.setScalar(9.5);
+      // Sharp photon-ring Einstein halo around each binary black hole shadow!
+      const pRingGeo = new THREE.RingGeometry(1.02, 1.16, 48);
+      const pRingMat = new THREE.MeshBasicMaterial({ color: '#ffcb88', side: THREE.DoubleSide, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
+      const pr1 = new THREE.Mesh(pRingGeo, pRingMat);
+      pr1.userData.isBillboard = true;
+      bh1.add(pr1);
+      const ring1 = new THREE.Sprite(new THREE.SpriteMaterial({ map: getStarGlowTexture(), color: '#60a5fa', transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false }));
+      ring1.scale.setScalar(7.5);
       bh1.add(ring1);
 
       const bh2 = new THREE.Mesh(this.sphereGeo, new THREE.MeshBasicMaterial({ color: '#000000' }));
       bh2.scale.setScalar(1.6);
       bh2.position.set(-4.5, 0, 0);
-      const ring2 = new THREE.Sprite(new THREE.SpriteMaterial({ map: getStarGlowTexture(), color: '#93c5fd', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-      ring2.scale.setScalar(8.5);
+      const pr2 = new THREE.Mesh(pRingGeo, pRingMat);
+      pr2.userData.isBillboard = true;
+      bh2.add(pr2);
+      const ring2 = new THREE.Sprite(new THREE.SpriteMaterial({ map: getStarGlowTexture(), color: '#93c5fd', transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false }));
+      ring2.scale.setScalar(6.5);
       bh2.add(ring2);
 
       spinGroup.add(bh1, bh2);
@@ -1449,9 +1468,13 @@ export class SeamlessRenderer {
 
     this.cosmicWebGroup.position.set(-this.camPos.x, -this.camPos.y, -this.camPos.z);
 
-    // Kuiper Belt & Spherical Oort Cloud around Solar System (0,0,0)
+    // Kuiper Belt & Spherical Oort Cloud around Solar System (0,0,0) with live slow Keplerian orbit!
     if (this.kuiperOortGroup) {
       this.kuiperOortGroup.position.set(-this.camPos.x, -this.camPos.y, -this.camPos.z);
+      const solarSim = cosmos.getRegion('solar_system')?.world.simTime ?? 0;
+      if (this.kuiperPointsMat) {
+        this.kuiperPointsMat.uniforms.uTime.value = solarSim * 0.45;
+      }
     }
 
     // Cosmic Microwave Background (CMB) shell fades in beyond all galaxies or near recombination epoch!
@@ -1665,7 +1688,7 @@ export class SeamlessRenderer {
         const realR = REAL_RADII_AU[body.id];
         const effectiveVisR =
           this.overlays.trueScale && realR && region.id === 'solar_system'
-            ? Math.max(realR * scale, 0.0025)
+            ? Math.max(realR * scale, 0.0008)
             : body.visualRadius;
         bv.group.scale.setScalar(effectiveVisR);
 
@@ -1685,7 +1708,22 @@ export class SeamlessRenderer {
               const earthB = world.bodies.find((e) => e.id === 'earth');
               if (earthB) {
                 bv.orbitRing.position.set(earthB.x * scale, earthB.y * scale, earthB.z * scale);
-                bv.orbitRing.scale.setScalar(this.overlays.trueScale ? 0.00257 / 0.165 : 1.0);
+                const rRingAU = this.overlays.trueScale ? 0.002569555 : 0.165;
+                bv.orbitRing.scale.setScalar(1.0);
+                // Recompute live precessing elliptical lunar orbit ring periodically (e=0.0549, 18.6-yr nodes!)
+                this.moonRingTimer += dtRender;
+                if (this.moonRingTimer > 0.25 || (bv.orbitRing.userData.lastTrueScale !== this.overlays.trueScale)) {
+                  this.moonRingTimer = 0;
+                  bv.orbitRing.userData.lastTrueScale = this.overlays.trueScale;
+                  const pa = bv.orbitRing.geometry.attributes.position as THREE.BufferAttribute;
+                  const baseDate = new Date(cosmos.epochDateMs);
+                  const siderealYr = 27.321661 / 365.25;
+                  for (let k = 0; k <= 72; k++) {
+                    const mSt = computeMoonRelativeStateAU(baseDate, world.simTime + (k / 72) * siderealYr, rRingAU);
+                    pa.setXYZ(k, mSt.x * scale, mSt.y * scale, mSt.z * scale);
+                  }
+                  pa.needsUpdate = true;
+                }
               }
             } else if (body.primaryId) {
               const parentB = world.bodies.find((p) => p.id === body.primaryId);
@@ -1696,19 +1734,30 @@ export class SeamlessRenderer {
           }
         }
 
-        // Exact Tidal Locking for Earth's Moon: near side ALWAYS faces Earth!
+        // Exact Tidal Locking for Earth's Moon: near side (0° prime meridian on +X in SphereGeometry) ALWAYS faces Earth!
         if (body.id === 'moon' && bv.spinMesh) {
           const earthB = world.bodies.find((e) => e.id === 'earth');
           if (earthB) {
             bv.spinMesh.lookAt(rx + earthB.x * scale, ry + earthB.y * scale, rz + earthB.z * scale);
+            bv.spinMesh.rotateY(-Math.PI / 2); // Align SphereGeometry 0° prime meridian (+X) straight at Earth!
+          }
+        } else if (body.id === 'earth' && bv.spinMesh) {
+          // Exact IAU GMST locked directly to selected Ephemeris Date + live simulation time!
+          const curSimDate = new Date(cosmos.epochDateMs + world.simTime * 365.25 * 86400000);
+          bv.spinMesh.rotation.y = computeGMSTRad(curSimDate) + Math.PI;
+          if (bv.cloudMesh) {
+            bv.cloudMesh.rotation.y = bv.spinMesh.rotation.y + world.simTime * 18.0;
           }
         } else if (bv.spinMesh && !cosmos.globalPaused) {
-          // Real sidereal axial rotation rates (Venus retrograde -243d, Uranus sideways retrograde -17.2h!)
+          // Sync planet axial rotation proportionally to simTime (clamped gently at extreme warp to avoid strobing)
           const periodHrs = REAL_ROTATION_HOURS[body.id];
-          const spinRadPerSec = periodHrs ? (24.0 / periodHrs) * 0.12 : (body.kind === 'gas_giant' ? 0.22 : 0.1);
-          bv.spinMesh.rotation.y += dtRender * spinRadPerSec * cosmos.globalTimeDir;
+          const rawSimDays = Math.min(2.0, cosmos.globalSpeedMult * 0.025);
+          const spinRad = periodHrs ? ((rawSimDays * 24) / periodHrs) * Math.PI * 2 * dtRender * 4 : dtRender * 0.12;
+          bv.spinMesh.rotation.y += spinRad * cosmos.globalTimeDir;
         }
-        if (bv.cloudMesh && !cosmos.globalPaused) bv.cloudMesh.rotation.y += dtRender * 0.145 * cosmos.globalTimeDir;
+        if (bv.cloudMesh && body.id !== 'earth' && !cosmos.globalPaused) {
+          bv.cloudMesh.rotation.y += dtRender * 0.145 * cosmos.globalTimeDir;
+        }
 
         const cMat = bv.coreMesh.material;
         if (cMat instanceof THREE.ShaderMaterial) {
@@ -1724,10 +1773,21 @@ export class SeamlessRenderer {
             const occRadArr = cMat.uniforms.uOccRad.value as number[];
             let occN = 0;
             if (body.id === 'earth' || body.id === 'moon') {
-              const occ = world.bodies.find((o) => o.alive && o.id === (body.id === 'earth' ? 'moon' : 'earth'));
+              const occId = body.id === 'earth' ? 'moon' : 'earth';
+              const occ = world.bodies.find((o) => o.alive && o.id === occId);
               if (occ) {
-                occPosArr[0].set(rx + occ.x * scale, ry + occ.y * scale, rz + occ.z * scale);
-                occRadArr[0] = occ.visualRadius;
+                const occRealR = REAL_RADII_AU[occ.id];
+                const occEffR =
+                  this.overlays.trueScale && occRealR && region.id === 'solar_system'
+                    ? Math.max(occRealR * scale, 0.0008)
+                    : occ.visualRadius;
+                const occBv = rv.bodies.get(occId);
+                if (occBv) {
+                  occPosArr[0].set(rx + occBv.group.position.x, ry + occBv.group.position.y, rz + occBv.group.position.z);
+                } else {
+                  occPosArr[0].set(rx + occ.x * scale, ry + occ.y * scale, rz + occ.z * scale);
+                }
+                occRadArr[0] = occEffR;
                 occN = 1;
               }
             } else if (body.id === 'jupiter' || body.id === 'saturn') {
@@ -1759,7 +1819,7 @@ export class SeamlessRenderer {
         if (bv.atmoMesh && bv.atmoMesh.material instanceof THREE.ShaderMaterial) bv.atmoMesh.material.uniforms.uLightPos.value.copy(lightWorld);
         if (bv.ringMesh && bv.ringMesh.material instanceof THREE.ShaderMaterial) {
           const u = bv.ringMesh.material.uniforms;
-          u.uPlanetPos.value.set(rx + lx, ry + ly, rz + lz); u.uPlanetRadius.value = body.visualRadius; u.uLightPos.value.copy(lightWorld);
+          u.uPlanetPos.value.set(rx + lx, ry + ly, rz + lz); u.uPlanetRadius.value = effectiveVisR; u.uLightPos.value.copy(lightWorld);
         }
         for (const extra of bv.extraMeshes) {
           if (extra instanceof THREE.Mesh && extra.material instanceof THREE.ShaderMaterial && extra.material.uniforms.uTime) extra.material.uniforms.uTime.value = elapsed;
