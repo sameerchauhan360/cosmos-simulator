@@ -80,6 +80,42 @@ export function eddingtonLuminosityLsun(massMsun: number): number {
   return 3.2e4 * massMsun;
 }
 
+/**
+ * Exact Bardeen–Press–Teukolsky (1972) prograde Kerr ISCO radius in units of Rs (2GM/c²).
+ *   a* = 0     -> 3.000 Rs (6 GM/c²)
+ *   a* = 0.90  -> ~1.160 Rs
+ *   a* = 0.998 -> ~0.618 Rs (~1.237 GM/c²)
+ */
+export function kerrISCORadiusInRs(spinA: number): number {
+  const a = Math.max(-0.9999, Math.min(0.9999, spinA));
+  const z1 =
+    1 + Math.cbrt(1 - a * a) * (Math.cbrt(1 + a) + Math.cbrt(1 - a));
+  const z2 = Math.sqrt(3 * a * a + z1 * z1);
+  const sign = a >= 0 ? -1 : 1;
+  const rInM = 3 + z2 + sign * Math.sqrt(Math.max(0, (3 - z1) * (3 + z1 + 2 * z2)));
+  return rInM / 2; // convert from GM/c² to Rs = 2GM/c²
+}
+
+/** Gravitational time dilation factor dτ/dt = sqrt(1 - Rs/r) outside a mass */
+export function gravitationalTimeDilation(massMsun: number, radiusMeters: number): number {
+  const rs = schwarzschildRadiusMeters(massMsun);
+  if (radiusMeters <= rs) return 0;
+  return Math.sqrt(1 - rs / radiusMeters);
+}
+
+/** Format light-travel time from distance in light-years */
+export function formatLightTravelTime(distLy: number): string {
+  if (distLy < 0.0001) {
+    const mins = distLy * 365.25 * 24 * 60;
+    return mins < 1 ? `${(mins * 60).toFixed(1)} sec` : `${mins.toFixed(1)} min`;
+  }
+  if (distLy < 1) return `${(distLy * 365.25 * 24).toFixed(1)} hr`;
+  if (distLy < 1000) return `${distLy.toFixed(1)} yr`;
+  if (distLy < 1e6) return `${(distLy / 1000).toFixed(1)} kyr`;
+  if (distLy < 1e9) return `${(distLy / 1e6).toFixed(2)} Myr`;
+  return `${(distLy / 1e9).toFixed(2)} Gyr`;
+}
+
 /** Format physical numbers cleanly with scientific notation when extreme */
 export function formatSci(value: number, precision = 3): string {
   if (!Number.isFinite(value)) return '—';

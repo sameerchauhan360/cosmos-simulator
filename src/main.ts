@@ -9,11 +9,13 @@ import {
   ASTRO,
   eddingtonLuminosityLsun,
   formatLengthFromSim,
+  formatLightTravelTime,
   formatMassMsun,
   formatSci,
   formatVelocityFromSim,
   getG,
   hawkingTemperatureK,
+  kerrISCORadiusInRs,
   schwarzschildRadiusMeters,
 } from './engine/units.ts';
 import { renderTelemetryChart } from './ui/telemetryChart.ts';
@@ -22,6 +24,7 @@ import { evaluateCosmicEpoch } from './universe/cosmology.ts';
 import { FlightController } from './universe/FlightController.ts';
 import { applySavedCosmos, captureCanvasPNG, downloadJSON, serializeCosmos, type SavedUniverseState } from './universe/persistence.ts';
 import { SeamlessRenderer, type SelectableTarget } from './universe/SeamlessRenderer.ts';
+import { REAL_SKY_CATALOG } from './universe/skyCoords.ts';
 
 const SPAWN_TEMPLATES: Record<
   string,
@@ -537,8 +540,12 @@ function main(): void {
       btnSupernova.hidden = true;
       btnDelete.hidden = true;
       const dist = Math.hypot(n.origin.x - flight.pos.x, n.origin.y - flight.pos.y, n.origin.z - flight.pos.z);
+      const realCat = REAL_SKY_CATALOG[n.id];
+      const realDistRow: [string, string] = realCat
+        ? ['Real Distance', `${realCat.distLy.toLocaleString()} ly (${formatLightTravelTime(realCat.distLy)} light)`]
+        : ['Distance', formatCosmicDist(dist)];
       inspGridEl.innerHTML = [
-        ['Distance', formatCosmicDist(dist)],
+        realDistRow,
         ['Morphology', n.kind.replace('_', ' ')],
         ['Radius', formatCosmicDist(n.radius)],
         ['Central Object', n.hasPulsar ? 'Spinning Pulsar' : n.hasWhiteDwarf ? 'Hot White Dwarf' : 'OB Star Nursery'],
@@ -593,8 +600,12 @@ function main(): void {
       btnSupernova.hidden = true;
       btnDelete.hidden = true;
       const dist = Math.hypot(g.origin.x - flight.pos.x, g.origin.y - flight.pos.y, g.origin.z - flight.pos.z);
+      const realCat = REAL_SKY_CATALOG[g.id];
+      const distStr = realCat
+        ? `${realCat.distLy >= 1e6 ? `${(realCat.distLy / 1e6).toFixed(2)} Mly` : `${realCat.distLy.toLocaleString()} ly`} (${formatLightTravelTime(realCat.distLy)} light)`
+        : formatCosmicDist(dist);
       inspGridEl.innerHTML = [
-        ['Distance', formatCosmicDist(dist)],
+        ['Real Distance', distStr],
         ['Type', g.kind.replace('_', ' ')],
         ['Spiral Arms', g.arms > 0 ? String(g.arms) : 'Elliptical'],
         ['Visual Stars', g.starCount.toLocaleString()],
@@ -641,7 +652,10 @@ function main(): void {
       const isBH = body.kind === 'black_hole' || body.kind === 'smbh';
       const rsMeters = schwarzschildRadiusMeters(body.mass);
       if (isBH) {
+        const spinA = body.id === 'cyx1_bh' ? 0.95 : body.id === 'sgr_a' ? 0.90 : 0.72;
         rows.push(['Schwarzschild Rₛ', rsMeters >= 1e9 ? `${(rsMeters / 1.496e11).toFixed(4)} AU` : `${(rsMeters / 1000).toFixed(2)} km`]);
+        rows.push(['Kerr Spin (a*)', `${spinA.toFixed(2)}`]);
+        rows.push(['Prograde ISCO', `${kerrISCORadiusInRs(spinA).toFixed(3)} Rₛ`]);
         rows.push(['Photon Sphere', `${((1.5 * rsMeters) / 1000).toFixed(1)} km`]);
         rows.push(['Hawking Temp', `${formatSci(hawkingTemperatureK(body.mass), 2)} K`]);
         rows.push(['Eddington Lum', `${formatSci(eddingtonLuminosityLsun(body.mass), 2)} L☉`]);

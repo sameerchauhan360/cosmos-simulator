@@ -233,3 +233,79 @@ export const REAL_RADII_AU: Record<string, number> = {
   pluto: 1188.3e3 / 1.495978707e11,
   eris: 1163e3 / 1.495978707e11,
 };
+
+/** Exact IAU / Meeus Greenwich Mean Sidereal Time (GMST) in radians for any UTC Date */
+export function computeGMSTRad(date: Date): number {
+  const JD = dateToJulianDate(date);
+  const d = JD - 2451545.0;
+  const T = d / 36525.0;
+  let deg =
+    280.46061837 +
+    360.98564736629 * d +
+    0.000387933 * T * T -
+    (T * T * T) / 38710000.0;
+  deg = ((deg % 360) + 360) % 360;
+  return (deg * Math.PI) / 180;
+}
+
+/** Exact mean Earth axial obliquity relative to ecliptic J2000 (23.4392911°) */
+export const EARTH_OBLIQUITY_RAD = (23.4392911 * Math.PI) / 180;
+
+/**
+ * Exact Moon geocentric orbital state in Three.js Y-up frame using Meeus/JPL mean elements:
+ *  - Real eccentricity e = 0.0549 (perigee 363,300 km <-> apogee 405,500 km)
+ *  - Real inclination i = 5.145°
+ *  - Real 18.6-year retrograde ascending node precession (Ω)
+ *  - Real 8.85-year prograde apsidal precession (ϖ)
+ */
+export function computeMoonRelativeStateAU(
+  date: Date,
+  simTimeYr = 0,
+  overrideSemiMajorAU?: number,
+): StateVector {
+  const JD = dateToJulianDate(date) + simTimeYr * 365.25;
+  const d = JD - 2451545.0;
+  const DEG = Math.PI / 180;
+
+  const a = overrideSemiMajorAU ?? 0.002569555; // 384,400 km in AU
+  const e = 0.0549;
+  const inc = 5.145396 * DEG;
+
+  // Mean longitude L', mean longitude of perigee ϖ', ascending node Ω' (Meeus ch. 47)
+  const L = (218.3164477 + 13.17639648 * d) * DEG;
+  const wBar = (83.3532465 + 0.11140408 * d) * DEG;   // +40.69°/yr apsidal precession
+  const omega = (125.04452 - 0.05295377 * d) * DEG;   // -19.34°/yr nodal precession
+
+  const argPeri = wBar - omega;
+  const M = L - wBar;
+  const E = solveKepler(M, e);
+
+  const xOrb = a * (Math.cos(E) - e);
+  const yOrb = a * Math.sqrt(Math.max(0, 1 - e * e)) * Math.sin(E);
+  const rOrb = a * (1 - e * Math.cos(E));
+
+  const mu = getG('au_yr_msun') * (ASTRO.M_EARTH_MSUN + 3.694e-8);
+  const vFac = Math.sqrt(mu * a) / Math.max(rOrb, 1e-12);
+  const vxOrb = -vFac * Math.sin(E);
+  const vyOrb = vFac * Math.sqrt(Math.max(0, 1 - e * e)) * Math.cos(E);
+
+  const cw = Math.cos(argPeri), sw = Math.sin(argPeri);
+  const co = Math.cos(omega), so = Math.sin(omega);
+  const ci = Math.cos(inc), si = Math.sin(inc);
+
+  const r11 = cw * co - sw * so * ci;
+  const r12 = -sw * co - cw * so * ci;
+  const r21 = cw * so + sw * co * ci;
+  const r22 = -sw * so + cw * co * ci;
+  const r31 = sw * si;
+  const r32 = cw * si;
+
+  return {
+    x: r11 * xOrb + r12 * yOrb,
+    y: r31 * xOrb + r32 * yOrb,
+    z: -(r21 * xOrb + r22 * yOrb),
+    vx: r11 * vxOrb + r12 * vyOrb,
+    vy: r31 * vxOrb + r32 * vyOrb,
+    vz: -(r21 * vxOrb + r22 * vyOrb),
+  };
+}

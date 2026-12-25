@@ -88,8 +88,17 @@ export class SimulationWorld {
     // Decay visual timers even when paused? Only decay when running so pause freezes everything cleanly
     if (this.config.paused) return;
 
-    const dt = this.config.dt * this.config.timeDirection;
-    const substeps = Math.max(1, this.config.substeps);
+    const requestedTotalDt = this.config.dt * this.config.timeDirection * Math.max(1, this.config.substeps);
+    // Safety cap per substep so inner planets (Mercury P = 0.24 yr) NEVER explode or get ejected at high time warp!
+    // Max safe step ~0.0035 yr (~1.3 days -> ~69 steps per Mercury orbit!).
+    const maxSafeSubDt = this.config.units === 'au_yr_msun' ? 0.0035 : 0.8;
+    const minSubsteps = Math.max(1, this.config.substeps);
+    const neededSubsteps = Math.ceil(Math.abs(requestedTotalDt) / maxSafeSubDt);
+    // Cap total substeps per animation frame at 32 so frame rate stays silky smooth while remaining rock-solid!
+    const substeps = Math.min(32, Math.max(minSubsteps, neededSubsteps));
+    const maxTotalPerFrame = substeps * maxSafeSubDt;
+    const clampedTotalDt = Math.sign(requestedTotalDt) * Math.min(Math.abs(requestedTotalDt), maxTotalPerFrame);
+    const dt = clampedTotalDt / substeps;
 
     for (let s = 0; s < substeps; s++) {
       stepIntegrator(this.bodies, this.config, dt);

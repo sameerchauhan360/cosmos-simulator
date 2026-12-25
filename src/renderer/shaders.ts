@@ -271,9 +271,9 @@ export function createEarthLikeMaterial(opts: {
       uAtmoCol: { value: new THREE.Color(opts.atmosphereColor) },
       uAtmoStr: { value: opts.atmoStrength },
       uRingShine: { value: opts.ringShine ?? 0.0 },
-      uHasOccluder: { value: 0.0 },
-      uOccluderPos: { value: new THREE.Vector3() },
-      uOccluderRadius: { value: 0.0 },
+      uOccCount: { value: 0 },
+      uOccPos: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+      uOccRad: { value: [0.0, 0.0, 0.0, 0.0] },
       uEclipseTint: { value: new THREE.Color(opts.eclipseTint ?? '#050508') },
     },
     vertexShader: /* glsl */ `
@@ -301,9 +301,9 @@ export function createEarthLikeMaterial(opts: {
       uniform vec3 uAtmoCol;
       uniform float uAtmoStr;
       uniform float uRingShine;
-      uniform float uHasOccluder;
-      uniform vec3 uOccluderPos;
-      uniform float uOccluderRadius;
+      uniform int uOccCount;
+      uniform vec3 uOccPos[4];
+      uniform float uOccRad[4];
       uniform vec3 uEclipseTint;
       varying vec2 vUv;
       varying vec3 vWorldNormal;
@@ -326,19 +326,20 @@ export function createEarthLikeMaterial(opts: {
           cloudShadow = 1.0 - cAlpha * 0.34;
         }
 
-        // Real Solar / Lunar Eclipse Umbra & Penumbra ray-sphere occlusion!
+        // Real Solar / Lunar / Galilean Moon Transit Umbra & Penumbra ray-sphere occlusion (up to 4 moons!)
         float eclipseLight = 1.0;
         vec3 bloodGlow = vec3(0.0);
-        if (uHasOccluder > 0.5) {
-          vec3 toOcc = uOccluderPos - vWorldPos;
+        for (int m = 0; m < 4; m++) {
+          if (m >= uOccCount) break;
+          vec3 toOcc = uOccPos[m] - vWorldPos;
           float proj = dot(toOcc, L);
           if (proj > 0.0) {
             float d2 = max(0.0, dot(toOcc, toOcc) - proj * proj);
             float dist = sqrt(d2);
-            float penumbra = smoothstep(uOccluderRadius * 0.72, uOccluderRadius * 1.42, dist);
-            eclipseLight = penumbra;
+            float penumbra = smoothstep(uOccRad[m] * 0.68, uOccRad[m] * 1.38, dist);
+            eclipseLight *= penumbra;
             // Copper-red Rayleigh refracted light inside lunar eclipse umbra (Blood Moon!)
-            bloodGlow = uEclipseTint * (1.0 - penumbra) * max(dot(N, L), 0.0) * 0.55;
+            bloodGlow += uEclipseTint * (1.0 - penumbra) * max(dot(N, L), 0.0) * 0.55;
           }
         }
 
@@ -450,6 +451,9 @@ export function createGalaxyPointsMaterial(baseSize = 2.6, additive = true): THR
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     uniforms: {
       uScale: { value: baseSize },
+      uTime: { value: 0.0 },
+      uDiffRot: { value: 0.0 },      // >0 enables differential flat rotation curve v(r) ≈ const!
+      uCoreRadius: { value: 600.0 },
     },
     vertexShader: /* glsl */ `
       attribute float aSize;
@@ -458,10 +462,23 @@ export function createGalaxyPointsMaterial(baseSize = 2.6, additive = true): THR
       varying vec3 vColor;
       varying float vAlpha;
       uniform float uScale;
+      uniform float uTime;
+      uniform float uDiffRot;
+      uniform float uCoreRadius;
       void main() {
         vColor = aColor;
         vAlpha = aAlpha;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vec3 p = position;
+        if (uDiffRot > 0.0) {
+          // Real flat galactic rotation curve: ω(r) = v0 / sqrt(r^2 + r_core^2) -> inner orbits faster than outer arms!
+          float r = length(p.xz);
+          float omega = uDiffRot / sqrt(r * r + uCoreRadius * uCoreRadius);
+          float ang = omega * uTime;
+          float c = cos(ang);
+          float s = sin(ang);
+          p = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
+        }
+        vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPos;
         float dist = max(-mvPos.z, 1.0);
         gl_PointSize = clamp(aSize * uScale * (220.0 / dist), 1.0, 48.0);
@@ -490,6 +507,9 @@ export function createNebulaPointsMaterial(tex: THREE.Texture): THREE.ShaderMate
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTex: { value: tex },
+      uTime: { value: 0.0 },
+      uDiffRot: { value: 0.0 },
+      uCoreRadius: { value: 600.0 },
     },
     vertexShader: /* glsl */ `
       attribute float aSize;
@@ -497,10 +517,22 @@ export function createNebulaPointsMaterial(tex: THREE.Texture): THREE.ShaderMate
       attribute float aAlpha;
       varying vec3 vColor;
       varying float vAlpha;
+      uniform float uTime;
+      uniform float uDiffRot;
+      uniform float uCoreRadius;
       void main() {
         vColor = aColor;
         vAlpha = aAlpha;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vec3 p = position;
+        if (uDiffRot > 0.0) {
+          float r = length(p.xz);
+          float omega = uDiffRot / sqrt(r * r + uCoreRadius * uCoreRadius);
+          float ang = omega * uTime;
+          float c = cos(ang);
+          float s = sin(ang);
+          p = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
+        }
+        vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPos;
         float dist = max(-mvPos.z, 2.0);
         gl_PointSize = clamp(aSize * (340.0 / dist), 2.0, 180.0);

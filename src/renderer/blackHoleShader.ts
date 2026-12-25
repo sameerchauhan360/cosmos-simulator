@@ -25,6 +25,7 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uFlare: { value: 0 },
       uSpin: { value: 0.9 },
+      uIscoRs: { value: 1.16 },
       uCenterWorld: { value: new THREE.Vector3(0, 0, 0) },
       uRs: { value: 1.0 },
       uDiskTilt: { value: new THREE.Matrix3() },
@@ -43,6 +44,7 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uFlare;
       uniform float uSpin;
+      uniform float uIscoRs;
       uniform vec3 uCenterWorld;
       uniform float uRs;
       uniform mat3 uDiskTilt;
@@ -108,12 +110,13 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
         vec3 col = mix(cInner, cMid, smoothstep(0.0, 0.34, normR));
         col = mix(col, cOuter, smoothstep(0.34, 0.96, normR));
 
-        // Relativistic Doppler beaming: approaching side brighter & blueshifted
-        float beaming = pow(clamp(1.0 + 0.48 * doppler, 0.35, 1.72), 2.1);
+        // Relativistic Doppler beaming + physical gravitational redshift factor sqrt(1 - Rs/r)!
+        float gravRedshift = sqrt(clamp(1.0 - uRs / max(radius, uRs * 1.05), 0.12, 1.0));
+        float beaming = pow(clamp(1.0 + 0.52 * doppler, 0.32, 1.78), 2.15) * gravRedshift;
         col = mix(col, vec3(0.75, 0.88, 1.0), clamp(doppler * 0.45, 0.0, 0.5));
-        col = mix(col, vec3(0.72, 0.18, 0.04), clamp(-doppler * 0.4, 0.0, 0.45));
+        col = mix(col, vec3(0.72, 0.16, 0.03), clamp(-doppler * 0.4 + (1.0 - gravRedshift) * 0.65, 0.0, 0.65));
 
-        return col * density * beaming * (1.85 + uFlare * 1.15);
+        return col * density * beaming * (2.05 + uFlare * 1.15);
       }
 
       // Sample REAL Milky Way panorama along deflected null-geodesic ray for genuine Einstein lensing!
@@ -136,8 +139,8 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
         vec3 rd = normalize(vWorldPos - cameraPosition);
 
         float outerBound = uRs * 14.0;
-        // Prograde Kerr ISCO shrinks smoothly with dimensionless spin uSpin (a* in [0, 0.998])!
-        float rInner = uRs * mix(2.75, 1.48, clamp(uSpin, 0.0, 0.998));
+        // Exact Bardeen–Press–Teukolsky prograde Kerr ISCO radius supplied via uIscoRs!
+        float rInner = uRs * max(1.38, uIscoRs);
         float rOuter = uRs * 7.6;
 
         // If camera is far outside bounding sphere, jump ray to front of bounding sphere

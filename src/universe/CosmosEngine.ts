@@ -1,4 +1,4 @@
-import { computePlanetStateJ2000, JPL_J2000_PLANETS } from '../engine/ephemeris.ts';
+import { computeMoonRelativeStateAU, computePlanetStateJ2000, JPL_J2000_PLANETS } from '../engine/ephemeris.ts';
 import { SimulationWorld } from '../engine/SimulationWorld.ts';
 import { computeMainSequenceProps } from '../engine/stellarPhysics.ts';
 import type { Body, ScalePresetId } from '../engine/types.ts';
@@ -186,7 +186,6 @@ export class CosmosEngine {
   public globalSpeedMult = 1.0;
   /** Reference epoch UTC date for exact real-time lunar phase & Earth GMST */
   public epochDateMs = Date.now();
-  private lunarPhaseOffsetRad = 0;
   /** Cosmic Epoch slider [0..1] (0.5 = Present Day 13.8 Gyr) */
   public cosmicEpochT = 0.5;
   public cosmologyScale = 1.0;
@@ -242,7 +241,7 @@ export class CosmosEngine {
     (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
     return {
       id: 'alpha_centauri', name: 'Alpha Centauri', category: 'binary',
-      subtitle: 'Nearest Triple Star System · A + B + Proxima b (4.37 ly)',
+      subtitle: 'Triple Star System · A + B + Proxima b (4.37 ly; Proxima visually scaled closer from ~8,700 AU)',
       origin: { x: 420, y: 120, z: 360 },
       systemRadius: 68, beaconColor: '#ffdfa8',
       world, approachOffset: { x: -16, y: 10, z: 30 },
@@ -298,7 +297,7 @@ export class CosmosEngine {
     (world as SimulationWorld & { baseDt: number }).baseDt = 0.001;
     return {
       id: 'cygnus_x1', name: 'Cygnus X-1', category: 'black_hole',
-      subtitle: '21.2 M☉ Feeding Black Hole + Blue Supergiant Donor',
+      subtitle: '21.2 M☉ Feeding Black Hole + 40.6 M☉ Supergiant (orbit visually widened from real 0.2 AU)',
       origin: { x: -1150, y: 460, z: -980 },
       systemRadius: 90, beaconColor: '#7ec8ff',
       world, approachOffset: { x: 8, y: 3.5, z: 22 },
@@ -333,7 +332,7 @@ export class CosmosEngine {
     (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
     return {
       id: 'cancri_55', name: '55 Cancri (Lava World)', category: 'star_system',
-      subtitle: 'G8V Host · Molten Super-Earth Janssen & Hot Jupiters',
+      subtitle: 'G8V Host · Molten Janssen (scaled from real 0.0154 AU / 17.7 hr period) & Hot Jupiters',
       origin: { x: 860, y: -380, z: -680 },
       systemRadius: 65, beaconColor: '#ff9060',
       world, approachOffset: { x: -12, y: 7, z: 24 },
@@ -356,7 +355,7 @@ export class CosmosEngine {
     (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
     return {
       id: 'vela_pulsar', name: 'Vela Pulsar', category: 'pulsar',
-      subtitle: '11.2 Hz Spinning Neutron Star with Synchrotron Jets',
+      subtitle: 'Real 11.2 Hz Spinning Neutron Star (visual spin slowed to avoid strobing)',
       origin: { x: -940, y: -420, z: -1350 },
       systemRadius: 65, beaconColor: '#7ae6ff',
       world, approachOffset: { x: 8, y: 4, z: 16 },
@@ -621,12 +620,6 @@ export class CosmosEngine {
     void earth;
 
     this.epochDateMs = date.getTime();
-    // Synodic lunar phase relative to J2000 reference New Moon (2000-01-06T18:14:00Z)
-    const refNewMoonMs = Date.UTC(2000, 0, 6, 18, 14, 0);
-    const synodicDays = 29.530588853;
-    const daysSince = (date.getTime() - refNewMoonMs) / 86400000;
-    const phaseFrac = ((daysSince % synodicDays) + synodicDays) % synodicDays / synodicDays;
-    this.lunarPhaseOffsetRad = phaseFrac * Math.PI * 2;
 
     for (const b of solar.world.bodies) {
       const el = JPL_J2000_PLANETS[b.id];
@@ -637,41 +630,52 @@ export class CosmosEngine {
       b.trail = [];
     }
 
+    // Shift entire Solar System into exact barycentric center-of-momentum frame!
+    // Without this, Jupiter & Saturn's net momentum drags the Sun ~5+ AU off-center over 1,800 years!
+    let totalM = 0;
+    let cx = 0, cy = 0, cz = 0;
+    let px = 0, py = 0, pz = 0;
+    for (const b of solar.world.bodies) {
+      if (b.isTestParticle || b.mass <= 0) continue;
+      totalM += b.mass;
+      cx += b.mass * b.x; cy += b.mass * b.y; cz += b.mass * b.z;
+      px += b.mass * b.vx; py += b.mass * b.vy; pz += b.mass * b.vz;
+    }
+    if (totalM > 0) {
+      cx /= totalM; cy /= totalM; cz /= totalM;
+      px /= totalM; py /= totalM; pz /= totalM;
+      for (const b of solar.world.bodies) {
+        b.x -= cx; b.y -= cy; b.z -= cz;
+        b.vx -= px; b.vy -= py; b.vz -= pz;
+      }
+    }
+
     this.syncMoonToEarth();
     if (moon) moon.trail = [];
     solar.world.resetEnergyBaseline();
   }
 
-  /** Keep the Moon strictly bound in Earth-centered 27.32166-day orbit with real 5.145° inclination & phase */
+  /**
+   * Keep the Moon strictly bound to Earth using real Meeus orbital elements:
+   *  - e = 0.0549 (real perigee/apogee variation)
+   *  - i = 5.145° inclination
+   *  - 18.6-year retrograde ascending node precession
+   *  - 8.85-year prograde apsidal precession
+   */
   private syncMoonToEarth(): void {
     const solar = this.getRegion('solar_system');
     if (!solar) return;
-    const sun = solar.world.bodies.find((b) => b.id === 'sun');
     const earth = solar.world.bodies.find((b) => b.id === 'earth');
     const moon = solar.world.bodies.find((b) => b.id === 'moon');
-    if (!sun || !earth || !moon) return;
+    if (!earth || !moon) return;
 
-    // Angle from Sun -> Earth so lunar phase 0 (New Moon) sits strictly BETWEEN Sun and Earth!
-    const sunToEarthAngle = Math.atan2(earth.z - sun.z, earth.x - sun.x);
-    const siderealPeriodYr = 27.321661 / 365.25;
-    const orbitalAngle =
-      sunToEarthAngle + Math.PI + this.lunarPhaseOffsetRad + (solar.world.simTime / siderealPeriodYr) * Math.PI * 2;
-
-    // Scaled visual orbit (0.165 AU = 0.74 scene units, safely outside Earth's 0.28 radius!)
-    const rVisAu = 0.165;
-    const inc = 5.145 * (Math.PI / 180);
-    const ox = Math.cos(orbitalAngle) * rVisAu;
-    const ozFlat = Math.sin(orbitalAngle) * rVisAu;
-    const oy = ozFlat * Math.sin(inc);
-    const oz = ozFlat * Math.cos(inc);
-
-    const omega = (2 * Math.PI) / siderealPeriodYr;
-    moon.x = earth.x + ox;
-    moon.y = earth.y + oy;
-    moon.z = earth.z + oz;
-    moon.vx = earth.vx - Math.sin(orbitalAngle) * rVisAu * omega;
-    moon.vy = earth.vy + Math.cos(orbitalAngle) * rVisAu * Math.sin(inc) * omega;
-    moon.vz = earth.vz + Math.cos(orbitalAngle) * rVisAu * Math.cos(inc) * omega;
+    const rel = computeMoonRelativeStateAU(new Date(this.epochDateMs), solar.world.simTime, 0.165);
+    moon.x = earth.x + rel.x;
+    moon.y = earth.y + rel.y;
+    moon.z = earth.z + rel.z;
+    moon.vx = earth.vx + rel.vx;
+    moon.vy = earth.vy + rel.vy;
+    moon.vz = earth.vz + rel.vz;
   }
 
   public getRegion(id: string): StarSystemRegion | undefined {

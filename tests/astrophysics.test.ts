@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { computePlanetStateJ2000, JPL_J2000_PLANETS, solveKepler } from '../src/engine/ephemeris.ts';
+import { computeGMSTRad, computeMoonRelativeStateAU, computePlanetStateJ2000, JPL_J2000_PLANETS, solveKepler } from '../src/engine/ephemeris.ts';
 import { analyticalPerihelionPrecessionRad } from '../src/engine/integrator.ts';
 import { SimulationWorld } from '../src/engine/SimulationWorld.ts';
 import { collapseStarToRemnant, computeMainSequenceProps } from '../src/engine/stellarPhysics.ts';
 import { computeGalacticRotationCurve, computeOrbitalElements } from '../src/engine/telemetry.ts';
-import { ASTRO, hawkingTemperatureK, schwarzschildRadiusMeters } from '../src/engine/units.ts';
+import { ASTRO, hawkingTemperatureK, kerrISCORadiusInRs, schwarzschildRadiusMeters } from '../src/engine/units.ts';
 import { PRESETS } from '../src/presets/presets.ts';
 import { CosmosEngine } from '../src/universe/CosmosEngine.ts';
 import { computeScaleFactor, evaluateCosmicEpoch } from '../src/universe/cosmology.ts';
@@ -198,7 +198,28 @@ describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
     const earth = solar.world.bodies.find((b) => b.id === 'earth')!;
     const moon = solar.world.bodies.find((b) => b.id === 'moon')!;
     const distEarthMoon = Math.hypot(moon.x - earth.x, moon.y - earth.y, moon.z - earth.z);
-    // Bound cleanly around Earth at visual orbital radius (~0.165 AU)
-    expect(distEarthMoon).toBeCloseTo(0.165, 3);
+    // Bound cleanly around Earth inside real eccentricity band [1-e, 1+e] * 0.165 AU
+    expect(distEarthMoon).toBeGreaterThan(0.165 * (1 - 0.06));
+    expect(distEarthMoon).toBeLessThan(0.165 * (1 + 0.06));
+  });
+
+  it('computes exact GMST at J2000.0 (~280.46°), Meeus Moon eccentricity, and Kerr ISCO limits', () => {
+    const gmstDeg = computeGMSTRad(new Date('2000-01-01T12:00:00Z')) * (180 / Math.PI);
+    expect(gmstDeg).toBeCloseTo(280.46, 1);
+
+    // Sample Moon distance across 30 days to verify real perigee/apogee variation (e = 0.0549)
+    let minR = Infinity, maxR = 0;
+    const baseDate = new Date('2026-06-01T00:00:00Z');
+    for (let day = 0; day < 30; day++) {
+      const m = computeMoonRelativeStateAU(baseDate, day / 365.25);
+      const r = Math.hypot(m.x, m.y, m.z);
+      if (r < minR) minR = r;
+      if (r > maxR) maxR = r;
+    }
+    expect(minR / maxR).toBeCloseTo((1 - 0.0549) / (1 + 0.0549), 1);
+
+    // Exact Bardeen-Press-Teukolsky Kerr ISCO checks
+    expect(kerrISCORadiusInRs(0)).toBeCloseTo(3.0, 5);
+    expect(kerrISCORadiusInRs(0.998)).toBeCloseTo(0.618, 2);
   });
 });
