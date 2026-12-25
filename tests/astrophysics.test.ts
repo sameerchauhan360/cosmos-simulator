@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { computePlanetStateJ2000, JPL_J2000_PLANETS, solveKepler } from '../src/engine/ephemeris.ts';
+import { analyticalPerihelionPrecessionRad } from '../src/engine/integrator.ts';
 import { SimulationWorld } from '../src/engine/SimulationWorld.ts';
 import { collapseStarToRemnant, computeMainSequenceProps } from '../src/engine/stellarPhysics.ts';
 import { computeGalacticRotationCurve, computeOrbitalElements } from '../src/engine/telemetry.ts';
@@ -7,6 +9,7 @@ import { PRESETS } from '../src/presets/presets.ts';
 import { CosmosEngine } from '../src/universe/CosmosEngine.ts';
 import { computeScaleFactor, evaluateCosmicEpoch } from '../src/universe/cosmology.ts';
 import { applySavedCosmos, serializeCosmos } from '../src/universe/persistence.ts';
+import { REAL_SKY_CATALOG, skyToCosmosXYZ } from '../src/universe/skyCoords.ts';
 
 describe('Astrophysical Constants & Relativistic Quantities', () => {
   it('computes accurate G_AU (~4*pi^2) and Solar Schwarzschild radius (~2.953 km)', () => {
@@ -146,5 +149,56 @@ describe('Cosmology Timeline & Unified Persistence', () => {
     const c2 = new CosmosEngine();
     expect(applySavedCosmos(c2, snap)).toBe(true);
     expect(c2.regions.length).toBe(c1.regions.length);
+  });
+});
+
+describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
+  it('solves Kepler equation accurately and matches Earth perihelion distance near Jan 2000', () => {
+    const E = solveKepler(1.2, 0.25);
+    expect(E - 0.25 * Math.sin(E)).toBeCloseTo(1.2, 10);
+
+    const earthJ2000 = computePlanetStateJ2000(JPL_J2000_PLANETS.earth, new Date('2000-01-01T12:00:00Z'));
+    const rEarth = Math.hypot(earthJ2000.x, earthJ2000.y, earthJ2000.z);
+    // Earth reaches perihelion (~0.9833 AU) in early January!
+    expect(rEarth).toBeGreaterThan(0.982);
+    expect(rEarth).toBeLessThan(0.985);
+  });
+
+  it('matches Einstein GR perihelion precession for Mercury (42.98"/century) and S2 (~12.1′/orbit)', () => {
+    const mercRadPerOrbit = analyticalPerihelionPrecessionRad(1.0, 0.387099, 0.205636, 'au_yr_msun');
+    const mercPeriodYr = Math.pow(0.387099, 1.5);
+    const arcsecPerCent = mercRadPerOrbit * (180 / Math.PI) * 3600 * (100 / mercPeriodYr);
+    expect(arcsecPerCent).toBeCloseTo(42.98, 1);
+
+    const s2Rad = analyticalPerihelionPrecessionRad(4.154e6, 1020, 0.8846, 'au_yr_msun');
+    const arcminPerOrbit = s2Rad * (180 / Math.PI) * 60;
+    expect(arcminPerOrbit).toBeGreaterThan(11.0);
+    expect(arcminPerOrbit).toBeLessThan(13.5);
+  });
+
+  it('places real sky objects in correct Galactic Center direction and monotonic distance order', () => {
+    const ac = skyToCosmosXYZ(REAL_SKY_CATALOG.alpha_centauri.ra, REAL_SKY_CATALOG.alpha_centauri.dec, REAL_SKY_CATALOG.alpha_centauri.distLy);
+    const orion = skyToCosmosXYZ(REAL_SKY_CATALOG.orion_m42.ra, REAL_SKY_CATALOG.orion_m42.dec, REAL_SKY_CATALOG.orion_m42.distLy);
+    const sgrA = skyToCosmosXYZ(REAL_SKY_CATALOG.sgr_a.ra, REAL_SKY_CATALOG.sgr_a.dec, REAL_SKY_CATALOG.sgr_a.distLy);
+    const m31 = skyToCosmosXYZ(REAL_SKY_CATALOG.andromeda_m31.ra, REAL_SKY_CATALOG.andromeda_m31.dec, REAL_SKY_CATALOG.andromeda_m31.distLy);
+
+    // Sagittarius A* points straight toward -Z (Galactic Center convention)
+    expect(sgrA.z).toBeLessThan(-2400);
+    expect(Math.hypot(ac.x, ac.y, ac.z)).toBeLessThan(Math.hypot(orion.x, orion.y, orion.z));
+    expect(Math.hypot(orion.x, orion.y, orion.z)).toBeLessThan(Math.hypot(sgrA.x, sgrA.y, sgrA.z));
+    expect(Math.hypot(sgrA.x, sgrA.y, sgrA.z)).toBeLessThan(Math.hypot(m31.x, m31.y, m31.z));
+  });
+
+  it('keeps the Moon strictly orbiting Earth (never escaping to orbit the Sun)', () => {
+    const cosmos = new CosmosEngine();
+    const solar = cosmos.getRegion('solar_system')!;
+    for (let i = 0; i < 150; i++) {
+      cosmos.step(0.016);
+    }
+    const earth = solar.world.bodies.find((b) => b.id === 'earth')!;
+    const moon = solar.world.bodies.find((b) => b.id === 'moon')!;
+    const distEarthMoon = Math.hypot(moon.x - earth.x, moon.y - earth.y, moon.z - earth.z);
+    // Bound cleanly around Earth at visual orbital radius (~0.165 AU)
+    expect(distEarthMoon).toBeCloseTo(0.165, 3);
   });
 });

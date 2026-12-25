@@ -24,9 +24,12 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
     uniforms: {
       uTime: { value: 0 },
       uFlare: { value: 0 },
+      uSpin: { value: 0.9 },
       uCenterWorld: { value: new THREE.Vector3(0, 0, 0) },
       uRs: { value: 1.0 },
       uDiskTilt: { value: new THREE.Matrix3() },
+      uHasSky: { value: 0.0 },
+      uSkyTex: { value: null },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -39,9 +42,12 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform float uFlare;
+      uniform float uSpin;
       uniform vec3 uCenterWorld;
       uniform float uRs;
       uniform mat3 uDiskTilt;
+      uniform float uHasSky;
+      uniform sampler2D uSkyTex;
       varying vec3 vWorldPos;
 
       float hash31(vec3 p) {
@@ -110,8 +116,15 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
         return col * density * beaming * (1.85 + uFlare * 1.15);
       }
 
-      // Faint procedural lensed background sky glow around deflected rays
+      // Sample REAL Milky Way panorama along deflected null-geodesic ray for genuine Einstein lensing!
       vec3 sampleLensedBgGlow(vec3 rd) {
+        if (uHasSky > 0.5) {
+          vec3 n = normalize(rd);
+          float u = atan(n.z, n.x) / (2.0 * 3.14159265) + 0.5;
+          float v = asin(clamp(n.y, -1.0, 1.0)) / 3.14159265 + 0.5;
+          vec3 tex = texture2D(uSkyTex, vec2(u, v)).rgb;
+          return pow(max(tex, vec3(0.0)), vec3(1.25)) * 1.15;
+        }
         float bq = (rd.y * 0.9 + rd.x * 0.25) * 4.5;
         float band = exp(-(bq * bq));
         float n = fbm(rd * 6.0);
@@ -123,7 +136,8 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
         vec3 rd = normalize(vWorldPos - cameraPosition);
 
         float outerBound = uRs * 14.0;
-        float rInner = uRs * 2.15;
+        // Prograde Kerr ISCO shrinks smoothly with dimensionless spin uSpin (a* in [0, 0.998])!
+        float rInner = uRs * mix(2.75, 1.48, clamp(uSpin, 0.0, 0.998));
         float rOuter = uRs * 7.6;
 
         // If camera is far outside bounding sphere, jump ray to front of bounding sphere
@@ -146,16 +160,17 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
         float minDist = 1e6;
         bool hitHorizon = false;
 
-        // Impact parameter invariant h^2 = |r x v|^2
+        // Frame-dragging (Lense-Thirring) Kerr metric term: shifts shadow asymmetrically into D-shape!
         vec3 hVec = cross(pos, dir);
         float h2 = dot(hVec, hVec);
+        vec3 spinAxis = vec3(0.0, 1.0, 0.0);
 
         const int MAX_STEPS = 76;
         for (int i = 0; i < MAX_STEPS; i++) {
           float r = length(pos);
           minDist = min(minDist, r);
 
-          if (r < uRs * 1.03) {
+          if (r < uRs * mix(1.03, 0.88, clamp(uSpin, 0.0, 0.998))) {
             hitHorizon = true;
             break;
           }
@@ -163,18 +178,19 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
             break;
           }
 
-          // Adaptive step size: tiny near photon sphere & disk plane, larger far away
           float distToPlane = abs(pos.y);
           float stepSize = clamp(r * 0.11, uRs * 0.045, uRs * 0.65);
           if (r < rOuter * 1.15 && distToPlane < uRs * 1.2) {
             stepSize = min(stepSize, max(uRs * 0.055, distToPlane * 0.55));
           }
 
-          // Exact Schwarzschild null geodesic curvature term: a = -1.5 * Rs * h^2 / r^5 * r_vec
+          // Schwarzschild geodesic term + Lense-Thirring frame-dragging twist for spinning Kerr BH!
           float r2 = r * r;
-          vec3 gravAccel = -1.5 * uRs * h2 * pos / (r2 * r2 * r);
+          float r5 = r2 * r2 * r;
+          vec3 gravAccel = -1.5 * uRs * h2 * pos / r5;
+          vec3 frameDrag = uSpin * 0.85 * uRs * uRs * cross(spinAxis, dir) / max(r2 * r, 0.05);
           vec3 prevPos = pos;
-          vec3 nextDir = normalize(dir + gravAccel * stepSize);
+          vec3 nextDir = normalize(dir + (gravAccel + frameDrag) * stepSize);
           pos = pos + nextDir * stepSize;
           dir = nextDir;
 
@@ -212,17 +228,16 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
           }
         }
 
-        // Sharp Einstein Photon Ring just outside the shadow (photon sphere at ~1.5 Rs, critical b ~ 2.6 Rs)
+        // Sharp Einstein Photon Ring & REAL lensed Milky Way background distortion!
         if (!hitHorizon) {
           float ringDist = abs(minDist - uRs * 1.48) / uRs;
-          float photonRing = exp(-ringDist * 14.0) * 1.15;
-          float outerGlow = exp(-max(0.0, minDist - uRs * 1.45) / (uRs * 0.9)) * 0.22;
-          accum += transmittance * vec3(1.0, 0.78, 0.48) * (photonRing + outerGlow) * (1.0 + uFlare * 0.5);
-          // Subtle deflection distortion highlight for lensed sky
+          float photonRing = exp(-ringDist * 22.0) * 1.55;
+          float outerGlow = exp(-max(0.0, minDist - uRs * 1.45) / (uRs * 0.72)) * 0.24;
+          accum += transmittance * vec3(1.0, 0.84, 0.56) * (photonRing + outerGlow) * (1.0 + uFlare * 0.55);
           vec3 origDir = normalize(uDiskTilt * rd);
           float deflect = length(dir - origDir);
-          if (deflect > 0.05) {
-            accum += transmittance * sampleLensedBgGlow(dir) * smoothstep(0.05, 0.4, deflect);
+          if (deflect > 0.03) {
+            accum += transmittance * sampleLensedBgGlow(dir) * smoothstep(0.03, 0.28, deflect);
           }
         }
 

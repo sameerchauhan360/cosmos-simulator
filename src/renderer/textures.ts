@@ -93,6 +93,7 @@ export type PlanetTextureKind =
   | 'uranus'
   | 'neptune'
   | 'pluto'
+  | 'ceres'
   | 'io'
   | 'europa'
   | 'ganymede'
@@ -625,16 +626,90 @@ export function getPlanetTextures(kind: PlanetTextureKind, baseHex = '#8899bb', 
     uranus: '/textures/uranus.jpg',
     neptune: '/textures/neptune.jpg',
     pluto: '/textures/pluto.jpg',
+    ceres: '/textures/ceres.jpg',
+    io: '/textures/io.jpg',
+    europa: '/textures/europa.jpg',
+    ganymede: '/textures/ganymede.jpg',
+    callisto: '/textures/callisto.jpg',
+    titan: '/textures/titan.jpg',
+    enceladus: '/textures/enceladus.jpg',
   };
   const realUrl = realMapCandidates[kind];
-  if (realUrl && typeof fetch !== 'undefined') {
+  if (realUrl && typeof Image !== 'undefined') {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       result.map.image = img;
+      result.map.colorSpace = THREE.SRGBColorSpace;
       result.map.needsUpdate = true;
+
+      // Derive pixel-accurate ocean specular roughness map directly from real Earth satellite image!
+      if (kind === 'earth' && result.roughnessMap) {
+        const cv = document.createElement('canvas');
+        cv.width = 512;
+        cv.height = 256;
+        const ctx = cv.getContext('2d')!;
+        ctx.drawImage(img, 0, 0, 512, 256);
+        const id = ctx.getImageData(0, 0, 512, 256);
+        const d = id.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i];
+          const g = d[i + 1];
+          const b = d[i + 2];
+          // Deep blue ocean pixels -> smooth specular (low value); land/ice/desert -> matte (high value)
+          const isWater = b > r * 1.18 && b > g * 0.96 && b > 35;
+          const rough = isWater ? 46 : 235;
+          d[i] = rough;
+          d[i + 1] = rough;
+          d[i + 2] = rough;
+          d[i + 3] = 255;
+        }
+        ctx.putImageData(id, 0, 0);
+        result.roughnessMap.image = cv;
+        result.roughnessMap.colorSpace = THREE.NoColorSpace;
+        result.roughnessMap.needsUpdate = true;
+      }
     };
     img.src = realUrl;
+  }
+
+  // Upgrade Earth's real cloud deck (convert white-on-black JPEG luminance -> crisp RGBA alpha)
+  if (kind === 'earth' && result.cloudsMap && typeof Image !== 'undefined') {
+    const cImg = new Image();
+    cImg.crossOrigin = 'anonymous';
+    cImg.onload = () => {
+      const cv = document.createElement('canvas');
+      cv.width = cImg.width;
+      cv.height = cImg.height;
+      const ctx = cv.getContext('2d')!;
+      ctx.drawImage(cImg, 0, 0);
+      const imgData = ctx.getImageData(0, 0, cv.width, cv.height);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = d[i];
+        d[i] = 250;
+        d[i + 1] = 252;
+        d[i + 2] = 255;
+        d[i + 3] = lum;
+      }
+      ctx.putImageData(imgData, 0, 0);
+      result.cloudsMap!.image = cv;
+      result.cloudsMap!.colorSpace = THREE.SRGBColorSpace;
+      result.cloudsMap!.needsUpdate = true;
+    };
+    cImg.src = '/textures/earth_clouds.jpg';
+  }
+
+  // Upgrade Earth's real night-side city lights map
+  if (kind === 'earth' && result.nightMap && typeof Image !== 'undefined') {
+    const nImg = new Image();
+    nImg.crossOrigin = 'anonymous';
+    nImg.onload = () => {
+      result.nightMap!.image = nImg;
+      result.nightMap!.colorSpace = THREE.SRGBColorSpace;
+      result.nightMap!.needsUpdate = true;
+    };
+    nImg.src = '/textures/earth_night.jpg';
   }
 
   return result;
@@ -687,9 +762,10 @@ export function getPlanetaryRingTexture(variant: 'saturn' | 'uranus' | 'violet')
         r = 204; g = 188; b = 160;
       }
     } else if (variant === 'uranus') {
-      const thinBand = Math.pow(Math.sin(t * 48) * 0.5 + 0.5, 4);
-      a = thinBand * 0.34 * smoothstep(0, 0.1, t) * (1 - smoothstep(0.85, 1, t));
-      r = 170; g = 225; b = 238;
+      // Authentic Voyager 2 / JWST razor-thin dark dusty charcoal-blue ring threads!
+      const thinBand = Math.pow(Math.sin(t * 72) * 0.5 + 0.5, 10);
+      a = thinBand * 0.22 * smoothstep(0.05, 0.14, t) * (1 - smoothstep(0.88, 1, t));
+      r = 96; g = 108; b = 122;
     } else {
       const band = 0.5 + 0.5 * Math.sin(t * 95);
       a = (0.35 + 0.45 * band) * smoothstep(0, 0.08, t) * (1 - smoothstep(0.85, 1, t));
@@ -704,6 +780,18 @@ export function getPlanetaryRingTexture(variant: 'saturn' | 'uranus' | 'violet')
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   ringCache.set(variant, tex);
+
+  if (variant === 'saturn' && typeof Image !== 'undefined') {
+    const rImg = new Image();
+    rImg.crossOrigin = 'anonymous';
+    rImg.onload = () => {
+      tex.image = rImg;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+    };
+    rImg.src = '/textures/saturn_ring.png';
+  }
+
   return tex;
 }
 

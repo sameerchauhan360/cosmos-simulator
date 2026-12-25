@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { SpaceAudioEngine } from './audio/SpaceAudioEngine.ts';
+import { analyticalPerihelionPrecessionRad } from './engine/integrator.ts';
+import { REAL_ROTATION_HOURS } from './engine/ephemeris.ts';
 import { collapseStarToRemnant } from './engine/stellarPhysics.ts';
 import { computeOrbitalElements } from './engine/telemetry.ts';
 import type { Body, BodyKind, CollisionMode, IntegratorType } from './engine/types.ts';
@@ -92,6 +94,9 @@ function main(): void {
   const chkHz = document.getElementById('chk-hz') as HTMLInputElement;
   const chkVel = document.getElementById('chk-vel') as HTMLInputElement;
   const chkWarp = document.getElementById('chk-warp') as HTMLInputElement;
+  const chkTrueScale = document.getElementById('chk-true-scale') as HTMLInputElement;
+  const ephemerisDate = document.getElementById('ephemeris-date') as HTMLInputElement;
+  const btnToday = document.getElementById('btn-today') as HTMLButtonElement;
   const bloomSlider = document.getElementById('bloom-slider') as HTMLInputElement;
   const bloomVal = document.getElementById('bloom-val')!;
   const btnAudio = document.getElementById('btn-audio') as HTMLButtonElement;
@@ -260,6 +265,22 @@ function main(): void {
   chkHz.addEventListener('change', () => { renderer.overlays.showHabitableZone = chkHz.checked; });
   chkVel.addEventListener('change', () => { renderer.overlays.showVelocityVectors = chkVel.checked; });
   chkWarp.addEventListener('change', () => { renderer.overlays.relativisticWarp = chkWarp.checked; });
+  chkTrueScale.addEventListener('change', () => { renderer.overlays.trueScale = chkTrueScale.checked; });
+
+  // Live NASA/JPL J2000 Ephemeris date selector (defaults to today!)
+  const formatTodayInput = (d: Date) => d.toISOString().slice(0, 10);
+  ephemerisDate.value = formatTodayInput(new Date());
+  ephemerisDate.addEventListener('change', () => {
+    if (!ephemerisDate.value) return;
+    cosmos.setSolarSystemDate(new Date(`${ephemerisDate.value}T00:00:00Z`));
+    updateInspector();
+  });
+  btnToday.addEventListener('click', () => {
+    const now = new Date();
+    ephemerisDate.value = formatTodayInput(now);
+    cosmos.setSolarSystemDate(now);
+    updateInspector();
+  });
   bloomSlider.addEventListener('input', () => {
     const v = parseFloat(bloomSlider.value);
     renderer.overlays.bloomStrength = v;
@@ -639,6 +660,18 @@ function main(): void {
         rows.push(['Inclination (i)', `${orb.inclinationDeg.toFixed(2)}°`]);
         rows.push(['Period (P)', orb.bound ? `${formatSci(orb.periodSim, 3)} yr` : 'Unbound']);
         rows.push(['Escape Vel (vₑ)', formatVelocityFromSim(orb.escapeVelocitySim, reg.world.config.units)]);
+        if (orb.bound && reg.world.config.units === 'au_yr_msun') {
+          const primary = reg.world.bodies.find((b) => b.name === orb.primaryName);
+          if (primary) {
+            const dRad = analyticalPerihelionPrecessionRad(primary.mass, orb.semiMajorAxis, orb.eccentricity, 'au_yr_msun');
+            const arcsecPerCentury = (dRad * (180 / Math.PI) * 3600) * (100 / Math.max(orb.periodSim, 1e-4));
+            rows.push(['GR Precession', `${arcsecPerCentury >= 100 ? `${(arcsecPerCentury / 60).toFixed(2)}′/cent` : `${arcsecPerCentury.toFixed(2)}″/cent`}`]);
+          }
+        }
+        const rotH = REAL_ROTATION_HOURS[body.id];
+        if (rotH !== undefined) {
+          rows.push(['Sidereal Day', rotH < 0 ? `${Math.abs(rotH / 24).toFixed(2)} d (retro)` : rotH > 48 ? `${(rotH / 24).toFixed(2)} d` : `${rotH.toFixed(2)} hr`]);
+        }
       }
 
       inspGridEl.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');

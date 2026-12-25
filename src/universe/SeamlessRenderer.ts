@@ -4,6 +4,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { REAL_RADII_AU, REAL_ROTATION_HOURS } from '../engine/ephemeris.ts';
 import type { Body } from '../engine/types.ts';
 import { getG } from '../engine/units.ts';
 import { createRaymarchedBlackHoleMaterial } from '../renderer/blackHoleShader.ts';
@@ -50,6 +51,7 @@ export interface SeamlessOverlayOptions {
   showLabels: boolean;
   bloomStrength: number;
   relativisticWarp: boolean;
+  trueScale: boolean;
 }
 
 export interface SelectableTarget {
@@ -117,6 +119,7 @@ function resolvePlanetTextureKind(body: Body): PlanetTextureKind {
   if (n.includes('uranus')) return 'uranus';
   if (n.includes('neptune')) return 'neptune';
   if (n.includes('pluto')) return 'pluto';
+  if (n.includes('ceres')) return 'ceres';
   if (n.includes('janssen') || n.includes('trappist-1b') || n.includes('trappist-1c')) return 'exo_lava';
   if (n.includes('proxima') || n.includes('trappist-1e') || n.includes('trappist-1f') || n.includes('tatooine')) return 'exo_ocean';
   if (n.includes('trappist-1g') || n.includes('trappist-1h')) return 'exo_ice';
@@ -191,6 +194,7 @@ export class SeamlessRenderer {
   private cosmicWebGroup: THREE.Group;
   private kuiperOortGroup: THREE.Group | null = null;
   private cmbMat: THREE.ShaderMaterial;
+  private milkyWayTex: THREE.Texture | null = null;
   private warpPass: ShaderPass;
   private moonOrbits: Array<{ hostMesh: THREE.Group; mesh: THREE.Group; orbitR: number; speed: number; angle: number; inc: number }> = [];
 
@@ -224,8 +228,9 @@ export class SeamlessRenderer {
     showHabitableZone: false,
     showVelocityVectors: false,
     showLabels: false,
-    bloomStrength: 0.46,
+    bloomStrength: 0.36,
     relativisticWarp: true,
+    trueScale: false,
   };
 
   public onLabelSelect?: (target: SelectableTarget, flyTo: boolean) => void;
@@ -251,7 +256,7 @@ export class SeamlessRenderer {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.46, 0.54, 0.86);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.46, 0.92);
     this.composer.addPass(this.bloomPass);
 
     // Subtle Special Relativity Warp Vignette / Apex Blueshift Pass
@@ -419,7 +424,13 @@ export class SeamlessRenderer {
   }
 
   private buildDeepSpaceSkybox(): void {
-    const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(130000, 48, 32), createSkyboxMaterial());
+    const loader = new THREE.TextureLoader();
+    this.milkyWayTex = loader.load('/textures/milky_way.jpg', (t) => {
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.needsUpdate = true;
+    });
+    const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(130000, 48, 32), createSkyboxMaterial(this.milkyWayTex));
+    skyMesh.rotation.x = 0.52;
     skyMesh.frustumCulled = false;
     this.scene.add(skyMesh);
   }
@@ -1007,6 +1018,34 @@ export class SeamlessRenderer {
     nGeo.setAttribute('aAlpha', new THREE.BufferAttribute(nAlpha, 1));
     spinGroup.add(new THREE.Points(nGeo, createNebulaPointsMaterial(getNebulaPuffTexture())));
 
+    // Dark espresso-charcoal dust lanes threaded between spiral arms (Hubble/JWST realism!)
+    if (g.kind === 'spiral' || g.kind === 'barred_spiral' || g.kind === 'whirlpool') {
+      const dCount = 110;
+      const dPos = new Float32Array(dCount * 3);
+      const dCol = new Float32Array(dCount * 3);
+      const dSize = new Float32Array(dCount);
+      const dAlpha = new Float32Array(dCount);
+      for (let i = 0; i < dCount; i++) {
+        const rad = g.radius * (0.18 + Math.pow(rng(), 0.92) * 0.68);
+        const arm = i % Math.max(1, g.arms);
+        const theta = (arm / Math.max(1, g.arms)) * Math.PI * 2 + (rad / g.radius) * 5.2 - 0.16 + (rng() - 0.5) * 0.18;
+        dPos[i * 3] = Math.cos(theta) * rad;
+        dPos[i * 3 + 1] = (rng() - 0.5) * g.radius * 0.018;
+        dPos[i * 3 + 2] = Math.sin(theta) * rad;
+        dCol[i * 3] = 0.05; dCol[i * 3 + 1] = 0.032; dCol[i * 3 + 2] = 0.024;
+        dSize[i] = g.radius * (0.12 + rng() * 0.1);
+        dAlpha[i] = 0.32;
+      }
+      const dGeo = new THREE.BufferGeometry();
+      dGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
+      dGeo.setAttribute('aColor', new THREE.BufferAttribute(dCol, 3));
+      dGeo.setAttribute('aSize', new THREE.BufferAttribute(dSize, 1));
+      dGeo.setAttribute('aAlpha', new THREE.BufferAttribute(dAlpha, 1));
+      const dMat = createNebulaPointsMaterial(getNebulaPuffTexture());
+      dMat.blending = THREE.NormalBlending;
+      spinGroup.add(new THREE.Points(dGeo, dMat));
+    }
+
     const coreSprite = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: getStarGlowTexture(), color: g.coreColor, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -1091,7 +1130,9 @@ export class SeamlessRenderer {
       group.add(bhMesh);
       extraMeshes.push(bhMesh);
     } else if (isStar) {
-      const starMat = createStarMaterial(body.color);
+      const isSol = body.name.toLowerCase().includes('sun');
+      const sunTex = isSol ? new THREE.TextureLoader().load('/textures/sun.jpg', (t) => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; }) : undefined;
+      const starMat = createStarMaterial(body.color, sunTex);
       if (body.kind === 'white_dwarf' || body.kind === 'neutron_star') starMat.uniforms.uIntensity.value = 2.4;
       coreMesh = new THREE.Mesh(this.sphereGeo, starMat);
       const corona = new THREE.Mesh(this.sphereGeo, createCoronaMaterial(body.color));
@@ -1125,10 +1166,22 @@ export class SeamlessRenderer {
       const pTex = getPlanetTextures(pKind, body.color, texSeed);
       coreMesh = new THREE.Mesh(this.sphereGeo, createEarthLikeMaterial({
         map: pTex.map, roughnessMap: pTex.roughnessMap, nightMap: pTex.nightMap,
+        cloudsMap: pTex.cloudsMap,
         atmosphereColor: pTex.atmosphereColor, atmoStrength: pTex.atmosphereIntensity,
+        ringShine: body.hasRings ? 1.0 : 0.0,
+        eclipseTint: body.id === 'moon' ? '#b83214' : '#020306',
       }));
       spinMesh = coreMesh;
       if (body.obliquity) coreMesh.rotation.z = body.obliquity;
+      // Align Earth's starting longitude to real Greenwich Mean Sidereal Time (GMST) for today's UTC time!
+      if (body.id === 'earth') {
+        const utcHours = new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
+        coreMesh.rotation.y = (utcHours / 24) * Math.PI * 2 + Math.PI;
+      }
+      // Physical rotational equatorial oblateness (Saturn ~9.8%, Jupiter ~6.5%)
+      const bName = body.name.toLowerCase();
+      if (bName === 'saturn') coreMesh.scale.y = 0.902;
+      else if (bName === 'jupiter') coreMesh.scale.y = 0.935;
 
       if (pTex.cloudsMap) {
         cloudMesh = new THREE.Mesh(this.sphereGeo, new THREE.MeshLambertMaterial({ map: pTex.cloudsMap, transparent: true, opacity: 0.85, depthWrite: false }));
@@ -1152,15 +1205,27 @@ export class SeamlessRenderer {
         group.add(ringMesh); extraMeshes.push(ringMesh);
       }
 
-      // Attach iconic major hierarchical moons directly to Mars, Jupiter & Saturn!
+      // Attach iconic major moons with REAL Galilean 1:2:4 Laplace resonance ratios!
       const bLower = body.name.toLowerCase();
+      // [texKind, radiusScale, orbitR, relativeAngularSpeed, inclRad, eccentricity]
       const moonSpecs: Array<[PlanetTextureKind, number, number, number, number]> =
         bLower === 'jupiter'
-          ? [['io', 0.14, 1.85, 2.2, 0.05], ['europa', 0.12, 2.45, 1.4, -0.06], ['ganymede', 0.18, 3.15, 0.85, 0.04], ['callisto', 0.16, 3.85, 0.5, -0.08]]
+          ? [
+              ['io', 0.14, 1.85, 4.0, 0.001],        // 1.77 d  (4x Ganymede)
+              ['europa', 0.12, 2.45, 2.0, 0.008],    // 3.55 d  (2x Ganymede)
+              ['ganymede', 0.18, 3.15, 1.0, 0.003],  // 7.15 d  (1:2:4 Laplace Resonance!)
+              ['callisto', 0.16, 3.85, 0.428, 0.005],// 16.69 d
+            ]
           : bLower === 'saturn'
-            ? [['enceladus', 0.11, 2.75, 1.9, 0.04], ['titan', 0.21, 3.65, 0.72, 0.07]]
+            ? [
+                ['enceladus', 0.11, 2.75, 11.6, 0.002], // 1.37 d
+                ['titan', 0.21, 3.65, 1.0, 0.006],      // 15.95 d
+              ]
             : bLower === 'mars'
-              ? [['moon', 0.18, 1.9, 2.9, 0.08], ['moon', 0.12, 2.55, 1.5, -0.06]]
+              ? [
+                  ['moon', 0.14, 1.85, 3.96, 0.019],    // Phobos 0.32 d
+                  ['moon', 0.10, 2.55, 1.0, 0.031],     // Deimos 1.26 d
+                ]
               : [];
       for (const [mTexKind, mScale, orbitR, speed, inc] of moonSpecs) {
         const mGrp = new THREE.Group();
@@ -1219,7 +1284,20 @@ export class SeamlessRenderer {
     }
 
     let orbitRing: THREE.Line | undefined;
-    if (!body.isTestParticle && !isStar && !isBH && body.kind !== 'moon' && body.primaryId) {
+    if (body.id === 'moon') {
+      // Dedicated Earth-centered lunar orbit ring (5.145° inclination)
+      const rMoon = 0.165 * region.world.config.sceneScale;
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 72; i++) {
+        const a = (i / 72) * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * rMoon, Math.sin(a) * rMoon * Math.sin(5.145 * Math.PI / 180), Math.sin(a) * rMoon * Math.cos(5.145 * Math.PI / 180)));
+      }
+      orbitRing = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color: '#cbd5e1', transparent: true, opacity: 0.22, depthWrite: false }),
+      );
+      rv.root.add(orbitRing);
+    } else if (!body.isTestParticle && !isStar && !isBH && body.kind !== 'moon' && body.primaryId) {
       const parentBody = region.world.bodies.find((p) => p.id === body.primaryId);
       const scaleS = region.world.config.sceneScale;
       if (parentBody) {
@@ -1261,7 +1339,7 @@ export class SeamlessRenderer {
           if (pts.length > 8) {
             orbitRing = new THREE.Line(
               new THREE.BufferGeometry().setFromPoints(pts),
-              new THREE.LineBasicMaterial({ color: body.color, transparent: true, opacity: 0.16, depthWrite: false }),
+              new THREE.LineBasicMaterial({ color: body.color, transparent: true, opacity: 0.08, depthWrite: false }),
             );
             rv.root.add(orbitRing);
           }
@@ -1392,6 +1470,11 @@ export class SeamlessRenderer {
           if (obj.userData.exoticRs && obj.material.uniforms.uCenterWorld) {
             obj.material.uniforms.uCenterWorld.value.set(rx, ry, rz);
             obj.material.uniforms.uTime.value = elapsed;
+            if (obj.material.uniforms.uSpin) obj.material.uniforms.uSpin.value = 0.92;
+            if (obj.material.uniforms.uSkyTex && this.milkyWayTex) {
+              obj.material.uniforms.uSkyTex.value = this.milkyWayTex;
+              obj.material.uniforms.uHasSky.value = 1.0;
+            }
           }
         }
         if (obj.userData.isBillboard) obj.quaternion.copy(this.camera.quaternion);
@@ -1466,7 +1549,7 @@ export class SeamlessRenderer {
       const activeIds = new Set<string>();
       for (const body of world.bodies) {
         if (!body.alive) continue;
-        if (body.isTestParticle && body.kind !== 'comet') { dust.push(body); continue; }
+        if (body.isTestParticle && body.kind !== 'comet' && body.kind !== 'moon') { dust.push(body); continue; }
         activeIds.add(body.id);
 
         let bv = rv.bodies.get(body.id);
@@ -1478,35 +1561,90 @@ export class SeamlessRenderer {
 
         const lx = body.x * scale, ly = body.y * scale, lz = body.z * scale;
         bv.group.visible = true;
-        bv.group.position.set(lx, ly, lz);
-        bv.group.scale.setScalar(body.visualRadius);
+        // In True Scale (1:1) mode, snap Moon to exact 0.00257 AU (384,400 km) from Earth!
+        if (body.id === 'moon' && this.overlays.trueScale) {
+          const earthB = world.bodies.find((e) => e.id === 'earth');
+          if (earthB) {
+            const dx = body.x - earthB.x, dy = body.y - earthB.y, dz = body.z - earthB.z;
+            const dLen = Math.hypot(dx, dy, dz) || 1;
+            const realRatio = 0.00257 / dLen;
+            bv.group.position.set(
+              (earthB.x + dx * realRatio) * scale,
+              (earthB.y + dy * realRatio) * scale,
+              (earthB.z + dz * realRatio) * scale,
+            );
+          } else {
+            bv.group.position.set(lx, ly, lz);
+          }
+        } else {
+          bv.group.position.set(lx, ly, lz);
+        }
 
-        // Scale distant sunlight glint dynamically: fades out cleanly right up close, visible when far away!
+        // True-Scale (1:1 real physical radius relative to AU) vs readable scaled mode!
+        const realR = REAL_RADII_AU[body.id];
+        const effectiveVisR =
+          this.overlays.trueScale && realR && region.id === 'solar_system'
+            ? Math.max(realR * scale, 0.0025)
+            : body.visualRadius;
+        bv.group.scale.setScalar(effectiveVisR);
+
+        // Subtle natural sunlight glint only when planet is far away (solid globe up close!)
         if (bv.glintSprite) {
           const camDist = Math.hypot(rx + lx, ry + ly, rz + lz);
-          const glintAlpha = Math.max(0, Math.min(0.85, (camDist - body.visualRadius * 12) / (body.visualRadius * 45)));
+          const glintAlpha = Math.max(0, Math.min(0.62, (camDist - effectiveVisR * 22) / (effectiveVisR * 65)));
           (bv.glintSprite.material as THREE.SpriteMaterial).opacity = glintAlpha;
-          const glintScale = Math.max(1.8, Math.min(18, camDist * 0.022 / Math.max(body.visualRadius, 0.05)));
+          const glintScale = Math.max(1.4, Math.min(14, camDist * 0.018 / Math.max(effectiveVisR, 0.05)));
           bv.glintSprite.scale.setScalar(glintScale);
           bv.glintSprite.visible = glintAlpha > 0.03;
         }
         if (bv.orbitRing) {
           bv.orbitRing.visible = this.overlays.showTrails && dist < 850;
+          if (body.id === 'moon' && this.overlays.showTrails) {
+            const earthB = world.bodies.find((e) => e.id === 'earth');
+            if (earthB) {
+              bv.orbitRing.position.set(earthB.x * scale, earthB.y * scale, earthB.z * scale);
+            }
+          }
         }
 
-        if (bv.spinMesh && !cosmos.globalPaused) bv.spinMesh.rotation.y += dtRender * (body.kind === 'gas_giant' ? 0.14 : 0.08);
-        if (bv.cloudMesh && !cosmos.globalPaused) bv.cloudMesh.rotation.y += dtRender * 0.11;
+        // Real sidereal axial rotation rates (Venus retrograde -243d, Uranus sideways retrograde -17.2h!)
+        if (bv.spinMesh && !cosmos.globalPaused) {
+          const periodHrs = REAL_ROTATION_HOURS[body.id];
+          const spinRadPerSec = periodHrs ? (24.0 / periodHrs) * 0.12 : (body.kind === 'gas_giant' ? 0.22 : 0.1);
+          bv.spinMesh.rotation.y += dtRender * spinRadPerSec * cosmos.globalTimeDir;
+        }
+        if (bv.cloudMesh && !cosmos.globalPaused) bv.cloudMesh.rotation.y += dtRender * 0.145 * cosmos.globalTimeDir;
 
         const cMat = bv.coreMesh.material;
         if (cMat instanceof THREE.ShaderMaterial) {
           if (cMat.uniforms.uTime) cMat.uniforms.uTime.value = elapsed;
           if (cMat.uniforms.uColor && bv.colorSnapshot !== body.color) { cMat.uniforms.uColor.value.set(body.color); bv.colorSnapshot = body.color; }
           if (cMat.uniforms.uLightPos) cMat.uniforms.uLightPos.value.copy(lightWorld);
+          if (cMat.uniforms.uCloudShift && bv.cloudMesh && bv.spinMesh) {
+            cMat.uniforms.uCloudShift.value = (bv.cloudMesh.rotation.y - bv.spinMesh.rotation.y) / (Math.PI * 2);
+          }
+          // Wire real-time solar & lunar eclipse umbra occlusion between Earth and Moon!
+          if (cMat.uniforms.uHasOccluder && (body.id === 'earth' || body.id === 'moon')) {
+            const occId = body.id === 'earth' ? 'moon' : 'earth';
+            const occ = world.bodies.find((o) => o.alive && o.id === occId);
+            if (occ) {
+              cMat.uniforms.uHasOccluder.value = 1.0;
+              cMat.uniforms.uOccluderPos.value.set(rx + occ.x * scale, ry + occ.y * scale, rz + occ.z * scale);
+              cMat.uniforms.uOccluderRadius.value = occ.visualRadius;
+            } else {
+              cMat.uniforms.uHasOccluder.value = 0.0;
+            }
+          }
         }
         if (bv.bhMesh && bv.bhMesh.material instanceof THREE.ShaderMaterial) {
           const u = bv.bhMesh.material.uniforms;
           u.uTime.value = elapsed; u.uFlare.value = body.accretionFlare ?? 0;
-          u.uCenterWorld.value.set(rx + lx, ry + ly, rz + lz); u.uRs.value = body.visualRadius;
+          u.uCenterWorld.value.set(rx + lx, ry + ly, rz + lz); u.uRs.value = effectiveVisR;
+          if (u.uSpin) u.uSpin.value = body.id === 'cyx1_bh' ? 0.95 : body.id === 'sgr_a' ? 0.90 : 0.72;
+          if (u.uSkyTex && this.milkyWayTex) {
+            u.uSkyTex.value = this.milkyWayTex;
+            u.uHasSky.value = 1.0;
+          }
         }
         if (bv.atmoMesh && bv.atmoMesh.material instanceof THREE.ShaderMaterial) bv.atmoMesh.material.uniforms.uLightPos.value.copy(lightWorld);
         if (bv.ringMesh && bv.ringMesh.material instanceof THREE.ShaderMaterial) {

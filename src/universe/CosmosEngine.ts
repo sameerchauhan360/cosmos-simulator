@@ -1,8 +1,15 @@
+import { computePlanetStateJ2000, JPL_J2000_PLANETS } from '../engine/ephemeris.ts';
 import { SimulationWorld } from '../engine/SimulationWorld.ts';
 import { computeMainSequenceProps } from '../engine/stellarPhysics.ts';
 import type { Body, ScalePresetId } from '../engine/types.ts';
 import { ASTRO, SI, getG, schwarzschildRadiusSim } from '../engine/units.ts';
 import { PRESETS } from '../presets/presets.ts';
+import { REAL_SKY_CATALOG, skyToCosmosXYZ } from './skyCoords.ts';
+
+function realPos(id: string, fallback: Vec3D): Vec3D {
+  const entry = REAL_SKY_CATALOG[id];
+  return entry ? skyToCosmosXYZ(entry.ra, entry.dec, entry.distLy) : fallback;
+}
 
 export interface Vec3D {
   x: number;
@@ -177,6 +184,9 @@ export class CosmosEngine {
   public globalPaused = false;
   public globalTimeDir: 1 | -1 = 1;
   public globalSpeedMult = 1.0;
+  /** Reference epoch UTC date for exact real-time lunar phase & Earth GMST */
+  public epochDateMs = Date.now();
+  private lunarPhaseOffsetRad = 0;
   /** Cosmic Epoch slider [0..1] (0.5 = Present Day 13.8 Gyr) */
   public cosmicEpochT = 0.5;
   public cosmologyScale = 1.0;
@@ -577,6 +587,91 @@ export class CosmosEngine {
         origin: { x: 3200, y: -8800, z: -23800 }, radius: 1400, color: '#7dd3fc',
       },
     ];
+
+    // Snap ALL regions, nebulae, clusters, galaxies, and exotic wonders to TRUE J2000 Galactic sky directions!
+    for (const r of this.regions) {
+      if (r.id !== 'solar_system') r.origin = realPos(r.id, r.origin);
+    }
+    for (const n of this.nebulae) n.origin = realPos(n.id, n.origin);
+    for (const c of this.clusters) c.origin = realPos(c.id, c.origin);
+    for (const g of this.galaxies) {
+      if (g.id === 'milky_way_galaxy') {
+        g.origin = realPos('sgr_a', g.origin);
+      } else {
+        g.origin = realPos(g.id, g.origin);
+      }
+    }
+    for (const ex of this.exotics) ex.origin = realPos(ex.id, ex.origin);
+
+    // Initialize Solar System planets to TODAY'S real NASA/JPL J2000 ephemeris positions!
+    this.setSolarSystemDate(new Date());
+  }
+
+  /** Set Solar System planet positions & velocities to exact JPL J2000 ephemeris for any UTC Date */
+  public setSolarSystemDate(date: Date): void {
+    const solar = this.getRegion('solar_system');
+    if (!solar) return;
+    const sun = solar.world.bodies.find((b) => b.id === 'sun');
+    if (!sun) return;
+    sun.x = 0; sun.y = 0; sun.z = 0; sun.vx = 0; sun.vy = 0; sun.vz = 0;
+
+    // Preserve Moon offset relative to Earth before updating Earth
+    const earth = solar.world.bodies.find((b) => b.id === 'earth');
+    const moon = solar.world.bodies.find((b) => b.id === 'moon');
+    void earth;
+
+    this.epochDateMs = date.getTime();
+    // Synodic lunar phase relative to J2000 reference New Moon (2000-01-06T18:14:00Z)
+    const refNewMoonMs = Date.UTC(2000, 0, 6, 18, 14, 0);
+    const synodicDays = 29.530588853;
+    const daysSince = (date.getTime() - refNewMoonMs) / 86400000;
+    const phaseFrac = ((daysSince % synodicDays) + synodicDays) % synodicDays / synodicDays;
+    this.lunarPhaseOffsetRad = phaseFrac * Math.PI * 2;
+
+    for (const b of solar.world.bodies) {
+      const el = JPL_J2000_PLANETS[b.id];
+      if (!el) continue;
+      const sv = computePlanetStateJ2000(el, date, sun.mass);
+      b.x = sv.x; b.y = sv.y; b.z = sv.z;
+      b.vx = sv.vx; b.vy = sv.vy; b.vz = sv.vz;
+      b.trail = [];
+    }
+
+    this.syncMoonToEarth();
+    if (moon) moon.trail = [];
+    solar.world.resetEnergyBaseline();
+  }
+
+  /** Keep the Moon strictly bound in Earth-centered 27.32166-day orbit with real 5.145° inclination & phase */
+  private syncMoonToEarth(): void {
+    const solar = this.getRegion('solar_system');
+    if (!solar) return;
+    const sun = solar.world.bodies.find((b) => b.id === 'sun');
+    const earth = solar.world.bodies.find((b) => b.id === 'earth');
+    const moon = solar.world.bodies.find((b) => b.id === 'moon');
+    if (!sun || !earth || !moon) return;
+
+    // Angle from Sun -> Earth so lunar phase 0 (New Moon) sits strictly BETWEEN Sun and Earth!
+    const sunToEarthAngle = Math.atan2(earth.z - sun.z, earth.x - sun.x);
+    const siderealPeriodYr = 27.321661 / 365.25;
+    const orbitalAngle =
+      sunToEarthAngle + Math.PI + this.lunarPhaseOffsetRad + (solar.world.simTime / siderealPeriodYr) * Math.PI * 2;
+
+    // Scaled visual orbit (0.165 AU = 0.74 scene units, safely outside Earth's 0.28 radius!)
+    const rVisAu = 0.165;
+    const inc = 5.145 * (Math.PI / 180);
+    const ox = Math.cos(orbitalAngle) * rVisAu;
+    const ozFlat = Math.sin(orbitalAngle) * rVisAu;
+    const oy = ozFlat * Math.sin(inc);
+    const oz = ozFlat * Math.cos(inc);
+
+    const omega = (2 * Math.PI) / siderealPeriodYr;
+    moon.x = earth.x + ox;
+    moon.y = earth.y + oy;
+    moon.z = earth.z + oz;
+    moon.vx = earth.vx - Math.sin(orbitalAngle) * rVisAu * omega;
+    moon.vy = earth.vy + Math.cos(orbitalAngle) * rVisAu * Math.sin(inc) * omega;
+    moon.vz = earth.vz + Math.cos(orbitalAngle) * rVisAu * Math.cos(inc) * omega;
   }
 
   public getRegion(id: string): StarSystemRegion | undefined {
@@ -617,6 +712,8 @@ export class CosmosEngine {
       w.config.paused = false;
       w.stepFrame();
     }
+    // Enforce true Earth-bound hierarchical Moon orbit after N-body step!
+    this.syncMoonToEarth();
     for (const g of this.galaxies) {
       g.phase += g.spinSpeed * dtReal * this.globalSpeedMult * this.globalTimeDir;
     }

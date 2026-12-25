@@ -36,83 +36,52 @@ const NOISE_GLSL = /* glsl */ `
     }
     return v;
   }
-
-  float fbm5(vec3 p) {
-    float v = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 5; i++) {
-      v += a * noise3(p);
-      p = p * 2.07 + vec3(9.2, 4.1, 11.7);
-      a *= 0.5;
-    }
-    return v;
-  }
 `;
 
 /**
- * Photorealistic Deep-Space Milky Way Panorama Skybox Shader.
- * Features tilted galactic plane, warm Sagittarius bulge, dark molecular dust rifts,
- * and delicate deep-indigo / amber nebula washes over pure black space void.
+ * Photorealistic Deep-Space Skybox blending the real 2K Solar System Scope
+ * Milky Way Panorama with velvet-black space contrast & subtle tilt.
  */
-export function createSkyboxMaterial(): THREE.ShaderMaterial {
+export function createSkyboxMaterial(milkyWayTex?: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: {},
+    uniforms: {
+      uHasTex: { value: milkyWayTex ? 1.0 : 0.0 },
+      uTex: { value: milkyWayTex ?? null },
+    },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
+      varying vec2 vUv;
       void main() {
         vDir = normalize(position);
+        vUv = uv;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform float uHasTex;
+      uniform sampler2D uTex;
       varying vec3 vDir;
+      varying vec2 vUv;
       ${NOISE_GLSL}
 
       void main() {
-        // Tilt galactic plane ~60 degrees like the real Milky Way across Earth's sky
-        float ca = cos(0.55);
-        float sa = sin(0.55);
-        vec3 d = vec3(
-          vDir.x,
-          vDir.y * ca - vDir.z * sa,
-          vDir.y * sa + vDir.z * ca
-        );
-
-        // Galactic latitude band
-        float b1 = d.y * 4.8;
-        float b2 = d.y * 2.1;
-        float band = exp(-(b1 * b1));
-        float wideBand = exp(-(b2 * b2));
-
-        // Galactic center bulge direction (Sagittarius)
-        float bulge = pow(max(dot(d, normalize(vec3(0.75, 0.02, -0.66))), 0.0), 5.0);
-
-        float cloud1 = fbm5(d * 3.8 + vec3(2.1, 0.4, -1.7));
-        float cloud2 = fbm5(d * 8.5 - vec3(1.2, 3.3, 2.5));
-        float dr = d.y * 9.5;
-        float dustRift = smoothstep(0.42, 0.68, fbm5(d * 6.2 + vec3(0.0, 2.0, 4.0))) * exp(-(dr * dr));
-
-        // Ultra-dark real deep-space void base
-        vec3 col = vec3(0.002, 0.003, 0.007);
-
-        // Subtle cool-indigo outer Milky Way star haze
-        vec3 outerGlow = vec3(0.042, 0.056, 0.098) * wideBand * (0.25 + 0.75 * cloud1);
-        // Brighter Milky Way spiral arm star-clouds
-        vec3 armGlow = vec3(0.11, 0.125, 0.17) * band * smoothstep(0.28, 0.85, cloud1 * 0.65 + cloud2 * 0.45);
-        // Warm golden-sepia Sagittarius core dust glow
-        float cb = d.y * 3.2;
-        vec3 coreGlow = vec3(0.22, 0.145, 0.095) * bulge * (0.45 + 0.55 * cloud1) * exp(-(cb * cb));
-        // Very subtle H-II rose/magenta nebula wisps inside galactic plane
-        float h2 = smoothstep(0.66, 0.88, fbm3(d * 7.2 + vec3(5.4, 0.2, -3.1))) * band;
-        vec3 nebulaTint = vec3(0.12, 0.035, 0.068) * h2 * 0.55;
-
-        col += outerGlow + armGlow + coreGlow + nebulaTint;
-
-        // Carve realistic dark absorption dust lanes (Great Rift!)
-        col *= (1.0 - dustRift * 0.72);
-
+        vec3 col = vec3(0.002, 0.003, 0.006);
+        if (uHasTex > 0.5) {
+          vec3 texCol = texture2D(uTex, vUv).rgb;
+          // Deep cinematic dynamic range: keep voids true space-black while core & dust lanes glow!
+          texCol = pow(max(texCol, vec3(0.0)), vec3(1.38)) * 0.78;
+          col += texCol;
+        } else {
+          float ca = cos(0.55);
+          float sa = sin(0.55);
+          vec3 d = vec3(vDir.x, vDir.y * ca - vDir.z * sa, vDir.y * sa + vDir.z * ca);
+          float b1 = d.y * 4.8;
+          float band = exp(-(b1 * b1));
+          float cloud = fbm3(d * 4.2);
+          col += vec3(0.08, 0.1, 0.16) * band * cloud;
+        }
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -120,22 +89,26 @@ export function createSkyboxMaterial(): THREE.ShaderMaterial {
 }
 
 /**
- * Physical Star Photosphere Shader with fine granulation, limb darkening,
- * magnetic sunspot darkening, and chromospheric rim brightening.
+ * Physical Star Photosphere Shader — blends real 2K Solar granulation map on Sol
+ * with live animated convection drift, Eddington limb darkening & chromospheric rim!
  */
-export function createStarMaterial(hexColor: string): THREE.ShaderMaterial {
+export function createStarMaterial(hexColor: string, surfaceTex?: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uColor: { value: new THREE.Color(hexColor) },
-      uIntensity: { value: 1.9 },
+      uIntensity: { value: 1.85 },
+      uHasTex: { value: surfaceTex ? 1.0 : 0.0 },
+      uTex: { value: surfaceTex ?? null },
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
       varying vec3 vLocalPos;
       varying vec3 vViewDir;
+      varying vec2 vUv;
       void main() {
         vLocalPos = position;
+        vUv = uv;
         vNormal = normalize(normalMatrix * normal);
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vViewDir = normalize(-mvPos.xyz);
@@ -146,31 +119,35 @@ export function createStarMaterial(hexColor: string): THREE.ShaderMaterial {
       uniform float uTime;
       uniform vec3 uColor;
       uniform float uIntensity;
+      uniform float uHasTex;
+      uniform sampler2D uTex;
       varying vec3 vNormal;
       varying vec3 vLocalPos;
       varying vec3 vViewDir;
+      varying vec2 vUv;
       ${NOISE_GLSL}
 
       void main() {
         vec3 p = normalize(vLocalPos);
-        // Domain-warped convective granulation cells
-        float w = fbm3(p * 4.0 + vec3(uTime * 0.04, -uTime * 0.03, uTime * 0.02));
-        float g1 = fbm5(p * 9.0 + vec3(w * 0.85 + uTime * 0.07));
-        float g2 = fbm3(p * 20.0 - vec3(uTime * 0.12));
-        float plasma = mix(g1, g2, 0.35);
-
-        // Occasional cooler magnetic sunspot regions
+        float w = fbm3(p * 4.0 + vec3(uTime * 0.035, -uTime * 0.025, uTime * 0.02));
+        float g1 = fbm3(p * 11.0 + vec3(w * 0.75 + uTime * 0.06));
         float spots = smoothstep(0.28, 0.42, fbm3(p * 5.2 + vec3(1.7, 0.2, 4.1)));
 
         float mu = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
-        // Realistic solar Eddington limb darkening
-        float limbDark = 0.28 + 0.72 * pow(mu, 0.58);
-        float chromoRim = pow(1.0 - mu, 3.8);
+        float limbDark = 0.26 + 0.74 * pow(mu, 0.62);
+        float chromoRim = pow(1.0 - mu, 4.0);
 
-        vec3 coreWhite = mix(uColor, vec3(1.0, 0.99, 0.95), 0.78);
-        vec3 midCol = mix(uColor * 0.78, coreWhite, smoothstep(0.25, 0.82, plasma));
-        vec3 spotCol = uColor * 0.32;
-        vec3 surf = mix(spotCol, midCol, 0.45 + 0.55 * spots);
+        vec3 surf;
+        if (uHasTex > 0.5) {
+          vec2 driftUv = vec2(fract(vUv.x + uTime * 0.004), vUv.y);
+          vec3 tCol = texture2D(uTex, driftUv).rgb;
+          vec3 liveCol = tCol * (0.86 + 0.28 * g1);
+          surf = mix(liveCol, liveCol * uColor * 1.3, 0.28);
+        } else {
+          vec3 coreWhite = mix(uColor, vec3(1.0, 0.99, 0.95), 0.76);
+          vec3 midCol = mix(uColor * 0.76, coreWhite, smoothstep(0.24, 0.82, g1));
+          surf = mix(uColor * 0.3, midCol, 0.46 + 0.54 * spots);
+        }
 
         vec3 col = surf * limbDark + uColor * chromoRim * 1.15;
         gl_FragColor = vec4(col * uIntensity, 1.0);
@@ -210,16 +187,16 @@ export function createCoronaMaterial(hexColor: string): THREE.ShaderMaterial {
       varying vec3 vLocalPos;
       ${NOISE_GLSL}
       void main() {
-        float rim = pow(clamp(0.62 - dot(-vNormal, vViewDir), 0.0, 1.0), 3.6);
-        float rays = 0.7 + 0.3 * fbm3(normalize(vLocalPos) * 5.0 + vec3(uTime * 0.08));
-        vec3 col = mix(uColor, vec3(1.0, 0.96, 0.88), 0.25);
-        gl_FragColor = vec4(col * rim * rays * 1.4, rim * 0.85);
+        float rim = pow(clamp(0.62 - dot(-vNormal, vViewDir), 0.0, 1.0), 3.8);
+        float rays = 0.65 + 0.35 * fbm3(normalize(vLocalPos) * 6.0 + vec3(uTime * 0.08));
+        vec3 col = mix(uColor, vec3(1.0, 0.95, 0.86), 0.25);
+        gl_FragColor = vec4(col * rim * rays * 1.25, rim * 0.78);
       }
     `,
   });
 }
 
-/** Rayleigh Atmospheric Scattering halo shell for planets */
+/** Rayleigh Atmospheric Scattering halo shell with warm sunset terminator! */
 export function createAtmosphereMaterial(hexColor: string, intensity = 0.85): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -250,30 +227,35 @@ export function createAtmosphereMaterial(hexColor: string, intensity = 0.85): TH
       void main() {
         vec3 vDir = normalize(cameraPosition - vWorldPos);
         vec3 lDir = normalize(uLightPos - vWorldPos);
-        float rim = pow(clamp(0.66 - dot(-vWorldNormal, vDir), 0.0, 1.0), 3.5);
-        float sunWrap = smoothstep(-0.35, 0.55, dot(vWorldNormal, lDir));
-        float alpha = rim * (0.12 + 0.88 * sunWrap) * uIntensity;
-        // Subtle golden-amber scattering along terminator!
-        float termQ = dot(vWorldNormal, lDir) * 3.8;
+        float rim = pow(clamp(0.66 - dot(-vWorldNormal, vDir), 0.0, 1.0), 3.6);
+        float sunWrap = smoothstep(-0.32, 0.55, dot(vWorldNormal, lDir));
+        float alpha = rim * (0.08 + 0.92 * sunWrap) * uIntensity;
+        float termQ = dot(vWorldNormal, lDir) * 4.2;
         float terminator = exp(-(termQ * termQ));
-        vec3 col = mix(uColor, vec3(1.0, 0.52, 0.25), terminator * 0.22);
-        gl_FragColor = vec4(col * alpha * 1.45, alpha);
+        vec3 col = mix(uColor, vec3(1.0, 0.46, 0.2), terminator * 0.34);
+        gl_FragColor = vec4(col * alpha * 1.48, alpha);
       }
     `,
   });
 }
 
 /**
- * Custom Planet Surface Shader combining PBR texture, specular ocean glint,
- * subtle bump-normal perturbation feel, night-side city lights (Earth),
- * crisp terminator twilight warmth, and subtle atmospheric rim scattering!
+ * Photorealistic ISS / Cassini Planet Surface Shader:
+ *  - Pixel-accurate ocean specular sun glint
+ *  - Screen-space micro-relief shading on rocky craters, ridges & canyons
+ *  - Warm golden-coral sunset twilight band along the terminator
+ *  - Soft night-side ring-shine bounce illumination (Saturn!)
+ *  - Crisp amber night-side city lights (Earth!)
  */
 export function createEarthLikeMaterial(opts: {
   map: THREE.Texture;
   roughnessMap?: THREE.Texture;
   nightMap?: THREE.Texture;
+  cloudsMap?: THREE.Texture;
   atmosphereColor: string;
   atmoStrength: number;
+  ringShine?: number;
+  eclipseTint?: string;
 }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -282,9 +264,17 @@ export function createEarthLikeMaterial(opts: {
       uRoughMap: { value: opts.roughnessMap ?? opts.map },
       uHasNight: { value: opts.nightMap ? 1.0 : 0.0 },
       uNightMap: { value: opts.nightMap ?? opts.map },
+      uHasClouds: { value: opts.cloudsMap ? 1.0 : 0.0 },
+      uCloudMap: { value: opts.cloudsMap ?? opts.map },
+      uCloudShift: { value: 0.0 },
       uLightPos: { value: new THREE.Vector3(0, 0, 0) },
       uAtmoCol: { value: new THREE.Color(opts.atmosphereColor) },
       uAtmoStr: { value: opts.atmoStrength },
+      uRingShine: { value: opts.ringShine ?? 0.0 },
+      uHasOccluder: { value: 0.0 },
+      uOccluderPos: { value: new THREE.Vector3() },
+      uOccluderRadius: { value: 0.0 },
+      uEclipseTint: { value: new THREE.Color(opts.eclipseTint ?? '#050508') },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -302,11 +292,19 @@ export function createEarthLikeMaterial(opts: {
       uniform sampler2D uMap;
       uniform sampler2D uRoughMap;
       uniform sampler2D uNightMap;
+      uniform sampler2D uCloudMap;
       uniform float uHasRough;
       uniform float uHasNight;
+      uniform float uHasClouds;
+      uniform float uCloudShift;
       uniform vec3 uLightPos;
       uniform vec3 uAtmoCol;
       uniform float uAtmoStr;
+      uniform float uRingShine;
+      uniform float uHasOccluder;
+      uniform vec3 uOccluderPos;
+      uniform float uOccluderRadius;
+      uniform vec3 uEclipseTint;
       varying vec2 vUv;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
@@ -318,29 +316,61 @@ export function createEarthLikeMaterial(opts: {
         vec3 H = normalize(L + V);
 
         vec3 albedo = texture2D(uMap, vUv).rgb;
-        float ndotl = dot(N, L);
-        float diff = smoothstep(-0.08, 0.92, ndotl) * 1.18;
+        float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
 
-        // Subtle ocean specular sun glint
-        float rough = uHasRough > 0.5 ? texture2D(uRoughMap, vUv).r : 0.92;
-        float specPow = mix(48.0, 6.0, rough);
-        float spec = pow(max(dot(N, H), 0.0), specPow) * (1.0 - rough) * max(ndotl, 0.0) * 0.85;
-
-        // Day-side Rayleigh Fresnel scattering
-        float ndotv = max(dot(N, V), 0.0);
-        float fresnel = pow(1.0 - ndotv, 3.4);
-        vec3 dayAtmo = uAtmoCol * fresnel * smoothstep(-0.2, 0.45, ndotl) * uAtmoStr * 0.72;
-
-        // Night-side city lights (Earth only)
-        vec3 nightGlow = vec3(0.0);
-        if (uHasNight > 0.5) {
-          float nightMask = smoothstep(0.08, -0.22, ndotl);
-          nightGlow = texture2D(uNightMap, vUv).rgb * nightMask * 0.95;
+        // Real-time cloud shadow projection onto Earth's oceans & continents!
+        float cloudShadow = 1.0;
+        if (uHasClouds > 0.5) {
+          vec2 sUv = vec2(fract(vUv.x + uCloudShift + 0.004), vUv.y);
+          float cAlpha = texture2D(uCloudMap, sUv).a;
+          cloudShadow = 1.0 - cAlpha * 0.34;
         }
 
-        // Deep space ambient floor kept very dark for dramatic real photography contrast!
-        vec3 ambient = albedo * 0.032;
-        vec3 lit = albedo * diff + ambient + vec3(1.0, 0.97, 0.92) * spec + dayAtmo + nightGlow;
+        // Real Solar / Lunar Eclipse Umbra & Penumbra ray-sphere occlusion!
+        float eclipseLight = 1.0;
+        vec3 bloodGlow = vec3(0.0);
+        if (uHasOccluder > 0.5) {
+          vec3 toOcc = uOccluderPos - vWorldPos;
+          float proj = dot(toOcc, L);
+          if (proj > 0.0) {
+            float d2 = max(0.0, dot(toOcc, toOcc) - proj * proj);
+            float dist = sqrt(d2);
+            float penumbra = smoothstep(uOccluderRadius * 0.72, uOccluderRadius * 1.42, dist);
+            eclipseLight = penumbra;
+            // Copper-red Rayleigh refracted light inside lunar eclipse umbra (Blood Moon!)
+            bloodGlow = uEclipseTint * (1.0 - penumbra) * max(dot(N, L), 0.0) * 0.55;
+          }
+        }
+
+        float dLumX = dFdx(lum);
+        float dLumY = dFdy(lum);
+        vec3 bumpN = normalize(N - vec3(dLumX, dLumY, 0.0) * (1.0 - step(0.1, uHasRough) * 0.45) * 1.4);
+
+        float ndotl = dot(bumpN, L);
+        float diff = smoothstep(-0.06, 0.92, ndotl) * 1.2 * cloudShadow * eclipseLight;
+
+        float rough = uHasRough > 0.5 ? texture2D(uRoughMap, vUv).r : 0.92;
+        float specPow = mix(64.0, 5.0, rough);
+        float spec = pow(max(dot(N, H), 0.0), specPow) * (1.0 - rough) * max(ndotl, 0.0) * 1.05 * cloudShadow * eclipseLight;
+
+        float termQ = dot(N, L) * 6.5;
+        float terminator = exp(-(termQ * termQ)) * uAtmoStr;
+        vec3 twilight = vec3(1.0, 0.42, 0.18) * terminator * 0.16;
+
+        float ndotv = max(dot(N, V), 0.0);
+        float fresnel = pow(1.0 - ndotv, 3.6);
+        vec3 dayAtmo = uAtmoCol * fresnel * smoothstep(-0.18, 0.48, ndotl) * uAtmoStr * 0.78 * (0.3 + 0.7 * eclipseLight);
+
+        vec3 rBounce = albedo * vec3(0.95, 0.86, 0.7) * uRingShine * smoothstep(0.1, -0.8, ndotl) * 0.12;
+
+        vec3 nightGlow = vec3(0.0);
+        if (uHasNight > 0.5) {
+          float nightMask = smoothstep(0.06, -0.22, ndotl);
+          nightGlow = texture2D(uNightMap, vUv).rgb * nightMask * 1.15;
+        }
+
+        vec3 ambient = albedo * 0.022;
+        vec3 lit = albedo * diff + ambient + vec3(1.0, 0.97, 0.92) * spec + dayAtmo + twilight + rBounce + nightGlow + bloodGlow;
         gl_FragColor = vec4(lit, 1.0);
       }
     `,
@@ -348,7 +378,7 @@ export function createEarthLikeMaterial(opts: {
 }
 
 /**
- * Planetary Ring Shader with radial UV texture AND realistic planet shadow casting
+ * Planetary Ring Shader with radial UV texture AND crisp planet shadow casting
  * across the night-side arc of the rings!
  */
 export function createRingShadowMaterial(
@@ -395,30 +425,24 @@ export function createRingShadowMaterial(
         vec4 tex = texture2D(uRingTex, vec2(u, 0.5));
         if (tex.a < 0.02) discard;
 
-        // Ray from ring fragment toward light source -> check intersection with planet sphere!
         vec3 toLight = normalize(uLightPos - vWorldPos);
         vec3 toCenter = uPlanetPos - vWorldPos;
         float proj = dot(toCenter, toLight);
         float shadow = 1.0;
         if (proj > 0.0) {
           float d2 = dot(toCenter, toCenter) - proj * proj;
-          float pr = uPlanetRadius;
-          shadow = smoothstep(pr * 0.94, pr * 1.06, sqrt(max(d2, 0.0)));
+          shadow = smoothstep(uPlanetRadius * 0.96, uPlanetRadius * 1.04, sqrt(max(d2, 0.0)));
         }
 
-        // Back-scattering phase brightening
         vec3 vDir = normalize(cameraPosition - vWorldPos);
-        float forwardScatter = pow(max(dot(-vDir, toLight), 0.0), 3.0) * 0.25;
-        vec3 lit = tex.rgb * (0.08 + 0.95 * shadow + forwardScatter * shadow);
+        float forwardScatter = pow(max(dot(-vDir, toLight), 0.0), 3.0) * 0.28;
+        vec3 lit = tex.rgb * (0.04 + 0.98 * shadow + forwardScatter * shadow);
         gl_FragColor = vec4(lit, tex.a);
       }
     `,
   });
 }
 
-/**
- * Custom ShaderMaterial for crisp HDR pinpoint galactic stars with distance attenuation.
- */
 export function createGalaxyPointsMaterial(baseSize = 2.6, additive = true): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -450,7 +474,6 @@ export function createGalaxyPointsMaterial(baseSize = 2.6, additive = true): THR
         vec2 c = gl_PointCoord - 0.5;
         float d = length(c) * 2.0;
         if (d > 1.0) discard;
-        // Sharp bright pinpoint core + ultra-soft halo falloff
         float core = exp(-d * d * 9.0);
         float halo = pow(max(0.0, 1.0 - d), 2.8) * 0.45;
         float alpha = (core + halo) * vAlpha;
@@ -460,7 +483,6 @@ export function createGalaxyPointsMaterial(baseSize = 2.6, additive = true): THR
   });
 }
 
-/** Soft additive translucent volumetric nebula gas puffs for galactic spiral arms */
 export function createNebulaPointsMaterial(tex: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,

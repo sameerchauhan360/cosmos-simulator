@@ -222,13 +222,14 @@ export const PRESETS: PresetDefinition[] = [
         obliquity: 0.409,
       });
 
-      // Moon orbiting Earth (visual separation scaled for clarity while preserving orbital mechanics)
+      // Moon bound hierarchically to Earth (prevents Sun tidal escape at scaled radii while preserving 27.32d period & 5.14° inclination)
       const moon = createOrbitingBody({
         id: 'moon', name: 'Moon (Luna)', kind: 'moon', parent: earth,
-        description: 'Earth’s natural satellite (visual separation scaled for clarity).',
-        massMsun: 3.694e-8, semiMajorAu: 0.068, eccentricity: 0.0549,
+        description: 'Earth’s natural satellite (27.32 d sidereal orbit, 29.53 d phase cycle, 5.14° inclination).',
+        massMsun: 3.694e-8, semiMajorAu: 0.00257, eccentricity: 0.0549,
         inclinationDeg: 5.14, phaseRad: 0.8,
-        physicalRadius: 1737.4e3 / SI.AU_M, visualRadius: 0.1, color: '#cbd5e1', units,
+        physicalRadius: 1737.4e3 / SI.AU_M, visualRadius: 0.095, color: '#cbd5e1', units,
+        isTestParticle: true,
       });
 
       const mars = createOrbitingBody({
