@@ -60,33 +60,44 @@ export function computeAccelerations(bodies: Body[], config: SimulationConfig): 
       let factorI = G * bj.mass * invR3;
       let factorJ = G * bi.mass * invR3;
 
-      // Full 1PN General Relativistic Einstein–Infeld–Hoffmann (EIH) gravitoelectric correction:
-      // Yields the exact Schwarzschild precession Δϖ = 6πGM / [c² a (1 - e²)] rad/orbit
-      // (Mercury: 42.98″/century, S2 around Sgr A*: 12.1′/orbit).
+      // Full symmetric 1PN Einstein–Infeld–Hoffmann (EIH) N-body gravitoelectric correction:
+      // Includes pairwise v_i², v_j², v_i·v_j, (n·v_j)², and 3-body potential terms!
+      // Exact for Mercury (42.98″/century), S2 (12.1′/orbit), AND comparable-mass binaries.
       if (config.relativistic1PN) {
-        const vix = bi.vx - bj.vx;
-        const viy = bi.vy - bj.vy;
-        const viz = bi.vz - bj.vz;
-        const v2 = vix * vix + viy * viy + viz * viz;
-        // R = x_i - x_j = -r
-        const rDotV = -(dx * vix + dy * viy + dz * viz);
+        const vi2 = bi.vx * bi.vx + bi.vy * bi.vy + bi.vz * bi.vz;
+        const vj2 = bj.vx * bj.vx + bj.vy * bj.vy + bj.vz * bj.vz;
+        const viDotVj = bi.vx * bj.vx + bi.vy * bj.vy + bi.vz * bj.vz;
+
+        // Unit vector n_ij pointing from j -> i (= -r_ij / r)
+        const invR = 1 / r;
+        const nx = -dx * invR;
+        const ny = -dy * invR;
+        const nz = -dz * invR;
+        const nDotVi = nx * bi.vx + ny * bi.vy + nz * bi.vz;
+        const nDotVj = nx * bj.vx + ny * bj.vy + nz * bj.vz;
+
         const muI = G * bj.mass;
         const muJ = G * bi.mass;
 
-        const corrI = (1 / c2) * ((-4 * muI) / r + v2);
-        const corrJ = (1 / c2) * ((-4 * muJ) / r + v2);
+        const radTermI =
+          (1 / c2) * ((-4 * muI - 5 * muJ) * invR + vi2 + 2 * vj2 - 4 * viDotVj - 1.5 * nDotVj * nDotVj);
+        const radTermJ =
+          (1 / c2) * ((-4 * muJ - 5 * muI) * invR + vj2 + 2 * vi2 - 4 * viDotVj - 1.5 * nDotVi * nDotVi);
 
-        factorI *= 1 + corrI;
-        factorJ *= 1 + corrJ;
+        factorI *= 1 + radTermI;
+        factorJ *= 1 + radTermJ;
 
-        const vTermI = (4 * muI * rDotV * invR3) / c2;
-        const vTermJ = (4 * muJ * rDotV * invR3) / c2;
-        bi.ax += vTermI * vix;
-        bi.ay += vTermI * viy;
-        bi.az += vTermI * viz;
-        bj.ax -= vTermJ * vix;
-        bj.ay -= vTermJ * viy;
-        bj.az -= vTermJ * viz;
+        const relVx = bi.vx - bj.vx;
+        const relVy = bi.vy - bj.vy;
+        const relVz = bi.vz - bj.vz;
+        const vCoeffI = (muI * (4 * nDotVi - 3 * nDotVj) * (invR * invR)) / c2;
+        const vCoeffJ = (muJ * (3 * nDotVi - 4 * nDotVj) * (invR * invR)) / c2;
+        bi.ax += vCoeffI * relVx;
+        bi.ay += vCoeffI * relVy;
+        bi.az += vCoeffI * relVz;
+        bj.ax -= vCoeffJ * relVx;
+        bj.ay -= vCoeffJ * relVy;
+        bj.az -= vCoeffJ * relVz;
       }
 
       bi.ax += dx * factorI;

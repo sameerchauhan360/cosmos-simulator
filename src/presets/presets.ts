@@ -180,8 +180,8 @@ export const PRESETS: PresetDefinition[] = [
   {
     id: 'solar_system',
     title: 'Solar System',
-    scaleLabel: '0.4 – 40 AU',
-    subtitle: 'Accurate J2000 planets, Moon, Asteroid Belt & Halley’s Comet',
+    scaleLabel: '0.4 – 950 AU',
+    subtitle: 'J2000 planets, 26 moons, Kirkwood-gapped Belt, Trojans, TNOs & interstellar visitors',
     defaultCameraDist: 56,
     build: () => {
       const units = 'au_yr_msun' as const;
@@ -248,6 +248,22 @@ export const PRESETS: PresetDefinition[] = [
         physicalRadius: 473e3 / SI.AU_M, visualRadius: 0.14, color: '#a8a29e', units,
       });
 
+      const vesta = createOrbitingBody({
+        id: 'vesta', name: '4 Vesta', kind: 'dwarf_planet', parent: sun,
+        description: 'Second-most-massive Main Belt body with Rheasilvia impact basin (2.36 AU).',
+        massMsun: 1.30e-10, semiMajorAu: 2.3618, eccentricity: 0.0887,
+        inclinationDeg: 7.14, phaseRad: 1.5,
+        physicalRadius: 262.7e3 / SI.AU_M, visualRadius: 0.11, color: '#b4afa8', units,
+      });
+
+      const pallas = createOrbitingBody({
+        id: 'pallas', name: '2 Pallas', kind: 'dwarf_planet', parent: sun,
+        description: 'Highly inclined (34.8°) large Main Belt protoplanet (2.77 AU).',
+        massMsun: 1.03e-10, semiMajorAu: 2.7720, eccentricity: 0.2313,
+        inclinationDeg: 34.84, phaseRad: 3.3,
+        physicalRadius: 256e3 / SI.AU_M, visualRadius: 0.11, color: '#9ca3af', units,
+      });
+
       const jupiter = createOrbitingBody({
         id: 'jupiter', name: 'Jupiter', kind: 'gas_giant', parent: sun,
         description: 'Largest gas giant; sculpts the asteroid belt via Kirkwood resonances.',
@@ -290,12 +306,98 @@ export const PRESETS: PresetDefinition[] = [
         physicalRadius: 1188.3e3 / SI.AU_M, visualRadius: 0.2, color: '#d6d3d1', units,
       });
 
+      const haumea = createOrbitingBody({
+        id: 'haumea', name: 'Haumea', kind: 'dwarf_planet', parent: sun,
+        description: 'Fastest-spinning large body (3.92 hr), triaxial Kuiper dwarf planet with ring.',
+        massMsun: 2.01e-9, semiMajorAu: 43.132, eccentricity: 0.1950,
+        inclinationDeg: 28.21, phaseRad: 2.4,
+        physicalRadius: 816e3 / SI.AU_M, visualRadius: 0.16, color: '#e2e8f0', units,
+        hasRings: true, ringColor: '#cbd5e1', ringInner: 1.55, ringOuter: 1.72, obliquity: 0.48,
+      });
+
+      const makemake = createOrbitingBody({
+        id: 'makemake', name: 'Makemake', kind: 'dwarf_planet', parent: sun,
+        description: 'Bright methane-ice Kuiper Belt dwarf planet (~45.4 AU, 306 yr orbit).',
+        massMsun: 1.56e-9, semiMajorAu: 45.430, eccentricity: 0.1613,
+        inclinationDeg: 28.98, phaseRad: 5.2,
+        physicalRadius: 715e3 / SI.AU_M, visualRadius: 0.16, color: '#f1c2a0', units,
+      });
+
       const eris = createOrbitingBody({
         id: 'eris', name: 'Eris', kind: 'dwarf_planet', parent: sun,
-        description: 'Massive scattered-disk Kuiper dwarf planet (~67.8 AU average, e = 0.44).',
-        massMsun: 8.35e-9, semiMajorAu: 67.78, eccentricity: 0.436,
+        description: 'Massive scattered-disk Kuiper dwarf planet (~67.9 AU average, e = 0.44).',
+        massMsun: 8.35e-9, semiMajorAu: 67.864, eccentricity: 0.436,
         inclinationDeg: 44.04, phaseRad: 4.1,
         physicalRadius: 1163e3 / SI.AU_M, visualRadius: 0.19, color: '#e2e8f0', units,
+      });
+
+      const sedna = createOrbitingBody({
+        id: 'sedna', name: 'Sedna (ETNO)', kind: 'dwarf_planet', parent: sun,
+        description: 'Extreme Trans-Neptunian Object / Inner Oort Cloud (76–937 AU, ~11,400 yr orbit).',
+        massMsun: 5e-10, semiMajorAu: 506.0, eccentricity: 0.8496,
+        inclinationDeg: 11.93, phaseRad: 1.4,
+        physicalRadius: 498e3 / SI.AU_M, visualRadius: 0.16, color: '#c25b4e', units,
+      });
+
+      const quaoar = createOrbitingBody({
+        id: 'quaoar', name: 'Quaoar', kind: 'dwarf_planet', parent: sun,
+        description: 'Kuiper dwarf planet (~43.7 AU) famous for rings orbiting outside its Roche limit!',
+        massMsun: 6.0e-10, semiMajorAu: 43.694, eccentricity: 0.0398,
+        inclinationDeg: 7.99, phaseRad: 2.8,
+        physicalRadius: 555e3 / SI.AU_M, visualRadius: 0.15, color: '#c7a495', units,
+        hasRings: true, ringColor: '#d6c5bc', ringInner: 1.65, ringOuter: 1.85, obliquity: 0.25,
+      });
+
+      const orcus = createOrbitingBody({
+        id: 'orcus', name: 'Orcus', kind: 'dwarf_planet', parent: sun,
+        description: 'Plutino dwarf planet (~39.2 AU) in 2:3 resonance with Neptune.',
+        massMsun: 3.2e-10, semiMajorAu: 39.174, eccentricity: 0.227,
+        inclinationDeg: 20.59, phaseRad: 4.9,
+        physicalRadius: 458e3 / SI.AU_M, visualRadius: 0.14, color: '#b8b5b2', units,
+      });
+
+      const gonggong = createOrbitingBody({
+        id: 'gonggong', name: 'Gonggong', kind: 'dwarf_planet', parent: sun,
+        description: 'Scattered-disk red dwarf planet (~67.5 AU, e = 0.50).',
+        massMsun: 8.8e-10, semiMajorAu: 67.485, eccentricity: 0.4995,
+        inclinationDeg: 30.74, phaseRad: 0.4,
+        physicalRadius: 615e3 / SI.AU_M, visualRadius: 0.15, color: '#b85346', units,
+      });
+
+      const chariklo = createOrbitingBody({
+        id: 'chariklo', name: '10199 Chariklo', kind: 'dwarf_planet', parent: sun,
+        description: 'Ringed Centaur orbiting between Saturn and Uranus (15.8 AU).',
+        massMsun: 1e-12, semiMajorAu: 15.822, eccentricity: 0.1721,
+        inclinationDeg: 23.38, phaseRad: 3.5,
+        physicalRadius: 125e3 / SI.AU_M, visualRadius: 0.11, color: '#9ca3af', units,
+        hasRings: true, ringColor: '#cbd5e1', ringInner: 1.5, ringOuter: 1.78, obliquity: 0.4,
+      });
+
+      const comet67p = createOrbitingBody({
+        id: 'comet_67p', name: '67P/Churyumov–Gerasimenko', kind: 'comet', parent: sun,
+        description: 'Jupiter-family comet visited by ESA Rosetta (6.44 yr period).',
+        massMsun: 5e-18, semiMajorAu: 3.4628, eccentricity: 0.641,
+        inclinationDeg: 7.04, phaseRad: 1.1,
+        physicalRadius: 2.1e3 / SI.AU_M, visualRadius: 0.09, color: '#a8d8ea', units,
+        isTestParticle: true,
+      });
+
+      const oumuamua = createOrbitingBody({
+        id: 'oumuamua', name: "1I/'Oumuamua", kind: 'comet', parent: sun,
+        description: 'First known interstellar visitor (hyperbolic e = 1.201, i = 122.7°).',
+        massMsun: 1e-20, semiMajorAu: 2.2, eccentricity: 0.3,
+        inclinationDeg: 122.74, phaseRad: 2.0,
+        physicalRadius: 200 / SI.AU_M, visualRadius: 0.095, color: '#d4a373', units,
+        isTestParticle: true,
+      });
+
+      const borisov = createOrbitingBody({
+        id: 'borisov', name: '2I/Borisov', kind: 'comet', parent: sun,
+        description: 'First interstellar comet (hyperbolic e = 3.356, active CO/H₂O coma).',
+        massMsun: 1e-19, semiMajorAu: 3.0, eccentricity: 0.4,
+        inclinationDeg: 44.05, phaseRad: 4.1,
+        physicalRadius: 500 / SI.AU_M, visualRadius: 0.1, color: '#7dd3fc', units,
+        isTestParticle: true,
       });
 
       const halley = createOrbitingBody({
@@ -307,19 +409,38 @@ export const PRESETS: PresetDefinition[] = [
         isTestParticle: true,
       });
 
-      bodies.push(mercury, venus, earth, moon, mars, ceres, jupiter, saturn, uranus, neptune, pluto, eris, halley);
+      const haleBopp = createOrbitingBody({
+        id: 'hale_bopp', name: 'C/1995 O1 (Hale–Bopp)', kind: 'comet', parent: sun,
+        description: 'Great long-period comet (~2,530 yr orbit, e = 0.995, i = 89.4°).',
+        massMsun: 1e-16, semiMajorAu: 186.0, eccentricity: 0.995,
+        inclinationDeg: 89.43, phaseRad: 1.9,
+        physicalRadius: 30e3 / SI.AU_M, visualRadius: 0.125, color: '#bae6fd', units,
+        isTestParticle: true,
+      });
 
-      // Asteroid Belt (180 massless test particles between 2.15 AU and 3.28 AU)
+      bodies.push(
+        mercury, venus, earth, moon, mars, vesta, ceres, pallas,
+        jupiter, saturn, chariklo, uranus, neptune,
+        pluto, orcus, haumea, quaoar, makemake, gonggong, eris, sedna,
+        halley, comet67p, haleBopp, oumuamua, borisov,
+      );
+
+      // Main Asteroid Belt with REAL Kirkwood Gaps (3:1 @ 2.50 AU, 5:2 @ 2.82 AU, 7:3 @ 2.95 AU, 2:1 @ 3.27 AU!)
       const rng = mulberry32(42);
-      for (let i = 0; i < 180; i++) {
-        const a = 2.15 + rng() * 1.15;
+      const kirkwoodGaps: [number, number][] = [[2.50, 0.06], [2.82, 0.045], [2.95, 0.035], [3.27, 0.055]];
+      let placed = 0;
+      let guard = 0;
+      while (placed < 190 && guard < 1200) {
+        guard++;
+        const a = 2.12 + rng() * 1.24;
+        if (kirkwoodGaps.some(([center, halfW]) => Math.abs(a - center) < halfW)) continue;
         const e = rng() * 0.14;
         const inc = (rng() - 0.5) * 14;
         const phase = rng() * Math.PI * 2;
         bodies.push(
           createOrbitingBody({
-            id: `ast_${i}`,
-            name: `Asteroid #${i + 1}`,
+            id: `ast_${placed}`,
+            name: `Asteroid #${placed + 1}`,
             kind: 'asteroid',
             parent: sun,
             massMsun: 0,
@@ -330,6 +451,58 @@ export const PRESETS: PresetDefinition[] = [
             physicalRadius: 1e-6,
             visualRadius: 0.045,
             color: '#9ca3af',
+            units,
+            isTestParticle: true,
+          }),
+        );
+        placed++;
+      }
+
+      // Jupiter L4 (Greek) & L5 (Trojan) Asteroid Camps (±60° ahead/behind Jupiter!)
+      const jupPhase = Math.atan2(-jupiter.z, jupiter.x);
+      for (let ti = 0; ti < 48; ti++) {
+        const isL4 = ti < 24;
+        const lagOffset = (isL4 ? 1 : -1) * (Math.PI / 3);
+        const spread = (rng() - 0.5) * 0.34;
+        const a = 5.18 + (rng() - 0.5) * 0.24;
+        bodies.push(
+          createOrbitingBody({
+            id: `trojan_${isL4 ? 'L4' : 'L5'}_${ti}`,
+            name: `${isL4 ? 'Greek (L4)' : 'Trojan (L5)'} #${(ti % 24) + 1}`,
+            kind: 'asteroid',
+            parent: sun,
+            massMsun: 0,
+            semiMajorAu: a,
+            eccentricity: rng() * 0.08,
+            inclinationDeg: (rng() - 0.5) * 16,
+            phaseRad: jupPhase + lagOffset + spread,
+            physicalRadius: 1e-6,
+            visualRadius: 0.055,
+            color: isL4 ? '#c4b5a0' : '#a8a29e',
+            units,
+            isTestParticle: true,
+          }),
+        );
+      }
+
+      // Neptune L4 & L5 Trojans (±60° ahead/behind Neptune at ~30.1 AU!)
+      const nepPhase = Math.atan2(-neptune.z, neptune.x);
+      for (let ni = 0; ni < 16; ni++) {
+        const isL4 = ni < 8;
+        bodies.push(
+          createOrbitingBody({
+            id: `ntrojan_${isL4 ? 'L4' : 'L5'}_${ni}`,
+            name: `Neptune ${isL4 ? 'L4' : 'L5'} Trojan #${(ni % 8) + 1}`,
+            kind: 'asteroid',
+            parent: sun,
+            massMsun: 0,
+            semiMajorAu: 30.11 + (rng() - 0.5) * 0.25,
+            eccentricity: rng() * 0.06,
+            inclinationDeg: (rng() - 0.5) * 20,
+            phaseRad: nepPhase + (isL4 ? 1 : -1) * (Math.PI / 3) + (rng() - 0.5) * 0.3,
+            physicalRadius: 1e-6,
+            visualRadius: 0.08,
+            color: '#93c5fd',
             units,
             isTestParticle: true,
           }),
@@ -359,18 +532,18 @@ export const PRESETS: PresetDefinition[] = [
     id: 'black_hole_lab',
     title: 'Black Hole Lab (Sgr A*)',
     scaleLabel: '100 – 4,000 AU',
-    subtitle: '4.15M M☉ SMBH, Relativistic Precession, S-Stars & Accretion Disk',
+    subtitle: '4.297M M☉ SMBH, Relativistic Precession, S-Stars & Accretion Disk',
     defaultCameraDist: 42,
     build: () => {
       const units = 'au_yr_msun' as const;
-      const bhMass = 4.154e6; // Sagittarius A*
+      const bhMass = 4.297e6; // Sagittarius A* (GRAVITY/EHT 2022–2024 consensus)
       const rs = schwarzschildRadiusSim(bhMass, units);
 
       const sgrA: Body = {
         id: 'sgr_a',
         name: 'Sagittarius A*',
         kind: 'smbh',
-        description: 'Galactic Center supermassive black hole (4.15×10⁶ M☉, Rs ≈ 0.082 AU).',
+        description: 'Galactic Center supermassive black hole (4.297×10⁶ M☉, Rs ≈ 0.085 AU).',
         x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ax: 0, ay: 0, az: 0,
         mass: bhMass,
         initialMass: bhMass,
@@ -479,7 +652,7 @@ export const PRESETS: PresetDefinition[] = [
     build: () => {
       const units = 'kpc_myr_msun' as const;
       const G = getG(units);
-      const smbhMass = 4.154e6;
+      const smbhMass = 4.297e6;
       const bulgeMass = 4.2e10; // Galactic bulge + inner disk baryonic core
       const haloMass = 9.5e11;
       const scaleRadiusKpc = 14.0;
@@ -919,10 +1092,10 @@ export const PRESETS: PresetDefinition[] = [
     build: () => {
       const units = 'au_yr_msun' as const;
       const hyper = makeStar(
-        'hypergiant', 'Betelgeuse Analog (24 M☉)', 24.0,
+        'hypergiant', 'Betelgeuse (18 M☉ Red Supergiant)', 18.0,
         0, 0, 0, 0, 0, 0,
         0.95,
-        'Massive O-type star near core collapse -> will trigger a Hypernova & Black Hole!',
+        'M1-2 Ia-ab red supergiant (~16.5–19 M☉) nearing core collapse.',
       );
       // Pre-age to 94% of main-sequence lifetime so user sees Red Supergiant + collapse quickly!
       hyper.ageYr = (hyper.mainSeqLifetimeYr ?? 5e6) * 0.94;

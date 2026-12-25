@@ -2,9 +2,10 @@
  * Simplified flat ΛCDM Friedmann scale factor a(t) model (Ω_m = 0.315, Ω_Λ = 0.685, t_0 = 13.8 Gyr)
  * used by the Cosmic Epoch Timeline slider to scale intergalactic space and cross-fade the CMB!
  */
+const OMEGA_R = 9.2e-5; // Radiation density (photons + relativistic neutrinos)
 const OMEGA_M = 0.315;
 const OMEGA_L = 0.685;
-const H0_GYR = 0.0689; // ~67.4 km/s/Mpc in Gyr^-1
+const H0_GYR = 0.0689; // Planck 2018 CMB (~67.4 km/s/Mpc); note SH0ES local Hubble tension ~73.0 km/s/Mpc!
 
 export interface CosmicEpoch {
   ageGyr: number;
@@ -12,19 +13,23 @@ export interface CosmicEpoch {
   redshiftZ: number;
   cmbOpacity: number;
   label: string;
+  hubbleTensionNote: string;
 }
 
 /**
- * Analytic flat-ΛCDM scale factor:
- * a(t) = (Ω_m / Ω_Λ)^(1/3) * sinh(1.5 * H0 * sqrt(Ω_Λ) * t)^(2/3)
- * normalized so a(13.8 Gyr) ≈ 1.000.
+ * Analytic flat-ΛCDM (+ radiation-era correction below ~0.05 Gyr):
+ *   Matter+Λ: a(t) = (Ω_m/Ω_Λ)^(1/3) * sinh(1.5 * H0 * sqrt(Ω_Λ) * t)^(2/3)
+ *   Normalized so a(13.8 Gyr) = 1.000.
  */
 export function computeScaleFactor(ageGyr: number): number {
-  const t = Math.max(0.00038, ageGyr); // clamp to recombination (380,000 yr)
+  const t = Math.max(0.00001, ageGyr);
   const k = 1.5 * H0_GYR * Math.sqrt(OMEGA_L);
-  const raw = Math.cbrt(OMEGA_M / OMEGA_L) * Math.pow(Math.sinh(k * t), 2 / 3);
-  const rawNow = Math.cbrt(OMEGA_M / OMEGA_L) * Math.pow(Math.sinh(k * 13.8), 2 / 3);
-  return raw / rawNow;
+  const aML = Math.cbrt(OMEGA_M / OMEGA_L) * Math.pow(Math.sinh(k * t), 2 / 3);
+  const aNow = Math.cbrt(OMEGA_M / OMEGA_L) * Math.pow(Math.sinh(k * 13.8), 2 / 3);
+  const a = aML / aNow;
+  // Blend radiation-dominated scaling a ∝ t^(1/2) near matter-radiation equality (a_eq ≈ Ω_r / Ω_m)
+  const aEq = OMEGA_R / OMEGA_M;
+  return a < aEq * 2 ? Math.sqrt(a * (a + aEq)) : a;
 }
 
 export function evaluateCosmicEpoch(sliderT: number): CosmicEpoch {
@@ -49,5 +54,12 @@ export function evaluateCosmicEpoch(sliderT: number): CosmicEpoch {
   // CMB glow strongest near recombination, fading to 0 by ~0.3 Gyr
   const cmbOpacity = ageGyr < 0.05 ? 0.92 : ageGyr < 0.6 ? Math.max(0, 1 - Math.log10(ageGyr / 0.05) / Math.log10(12)) * 0.92 : 0;
 
-  return { ageGyr, scaleFactor: a, redshiftZ: z, cmbOpacity, label };
+  return {
+    ageGyr,
+    scaleFactor: a,
+    redshiftZ: z,
+    cmbOpacity,
+    label,
+    hubbleTensionNote: 'Planck 2018: 67.4 vs SH0ES: ~73.0 km/s/Mpc',
+  };
 }

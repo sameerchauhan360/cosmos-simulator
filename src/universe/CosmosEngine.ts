@@ -33,7 +33,7 @@ export interface StarSystemRegion {
 export interface NebulaStructure {
   id: string;
   name: string;
-  kind: 'emission' | 'pillars' | 'supernova_remnant' | 'ring' | 'helix' | 'reflection';
+  kind: 'emission' | 'pillars' | 'supernova_remnant' | 'ring' | 'helix' | 'reflection' | 'triple_ring' | 'homunculus' | 'veil';
   subtitle: string;
   origin: Vec3D;
   radius: number;
@@ -68,10 +68,11 @@ export interface GalaxyStructure {
   coreColor: string;
   armColor: string;
   knotColor: string;
-  kind: 'spiral' | 'barred_spiral' | 'elliptical' | 'irregular' | 'whirlpool';
+  kind: 'spiral' | 'barred_spiral' | 'elliptical' | 'irregular' | 'whirlpool' | 'starburst' | 'antennae' | 'cartwheel' | 'hoag' | 'radio_galaxy' | 'jwst_highz';
   spinSpeed: number;
   phase: number;
   hasRelativisticJet?: boolean;
+  oneSidedJet?: boolean;
 }
 
 function makeOrbiting(opts: {
@@ -167,11 +168,30 @@ function makeStarBody(id: string, name: string, mass: number, visR: number, desc
 export interface ExoticStructure {
   id: string;
   name: string;
-  kind: 'quasar' | 'gw_merger' | 'kilonova' | 'tde' | 'proto_disk' | 'dark_nebula' | 'einstein_cluster' | 'rogue_planet' | 'brown_dwarf';
+  kind:
+    | 'quasar'
+    | 'gw_merger'
+    | 'kilonova'
+    | 'tde'
+    | 'proto_disk'
+    | 'dark_nebula'
+    | 'einstein_cluster'
+    | 'rogue_planet'
+    | 'brown_dwarf'
+    | 'fermi_bubbles'
+    | 'sgr_dwarf'
+    | 'wr_pinwheel'
+    | 'magnetar'
+    | 'double_pulsar'
+    | 'frb'
+    | 'microquasar'
+    | 'debris_disk'
+    | 'bootes_void';
   subtitle: string;
   origin: Vec3D;
   radius: number;
   color: string;
+  oneSidedJet?: boolean;
 }
 
 export class CosmosEngine {
@@ -253,20 +273,22 @@ export class CosmosEngine {
     siriusA.color = '#d9ecff';
     const siriusB: Body = {
       id: 'sir_b', name: 'Sirius B (White Dwarf)', kind: 'white_dwarf',
-      description: 'Earth-sized ultra-dense stellar remnant packing 1.02 solar masses.',
-      x: 4.5, y: 0.9, z: 0, vx: 0, vy: 0.35, vz: 3.9, ax: 0, ay: 0, az: 0,
-      mass: 1.018, initialMass: 5.0, physicalRadius: 0.008 * ASTRO.R_SUN_AU, visualRadius: 0.19,
+      description: 'Earth-sized ultra-dense stellar remnant (1.018 M☉, real binary a = 19.8 AU, e = 0.59, P = 50.13 yr).',
+      x: 19.8 * (1 - 0.59), y: 0, z: 0,
+      vx: 0, vy: 0, vz: -Math.sqrt((getG('au_yr_msun') * (2.06 + 1.018) / 19.8) * ((1 + 0.59) / (1 - 0.59))),
+      ax: 0, ay: 0, az: 0,
+      mass: 1.018, initialMass: 5.0, physicalRadius: 0.008 * ASTRO.R_SUN_AU, visualRadius: 0.22,
       color: '#bfe8ff', temperatureK: 25200, luminosityLsun: 0.056, spectralClass: 'DA2 (White Dwarf)',
       evolutionStage: 'white_dwarf', ageYr: 2.3e8, trail: [], primaryId: 'sir_a', alive: true,
     };
     const world = new SimulationWorld();
     world.loadBodies([siriusA, siriusB], {
-      units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.6, softening: 1e-4, collisionMode: 'disrupt',
+      units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.008, substeps: 4, sceneScale: 1.4, softening: 1e-4, collisionMode: 'disrupt',
     }, 'binary_stars');
-    (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.008;
     return {
       id: 'sirius', name: 'Sirius A & B', category: 'binary',
-      subtitle: 'Blazing A1V Star + Dense White Dwarf Companion (8.6 ly)',
+      subtitle: 'A1V + White Dwarf · Real a = 19.8 AU, e = 0.59, P = 50.1 yr (8.6 ly)',
       origin: { x: -580, y: -160, z: 420 },
       systemRadius: 58, beaconColor: '#b9dcff',
       world, approachOffset: { x: 14, y: 8, z: 26 },
@@ -306,33 +328,46 @@ export class CosmosEngine {
   }
 
   private buildCancri55(): StarSystemRegion {
-    const star = makeStarBody('c55_a', '55 Cancri A (Copernicus)', 0.905, 0.58, 'G8V host star of five exoplanets including the scorching lava world Janssen.');
+    const star = makeStarBody('c55_a', '55 Cancri A (Copernicus)', 0.905, 0.58, 'G8V host of 5 known exoplanets including molten lava super-Earth Janssen.');
+    // All 5 real planets (scaled semi-major spacing for clarity while preserving order & eccentricities)
     const ePlanet = makeOrbiting({
       id: 'c55_e', name: '55 Cancri e (Janssen)', kind: 'planet', parent: star,
-      description: 'Super-Earth (~8.6 M⊕) with a global molten magma ocean and carbon-rich interior.',
-      massMsun: 8.6 * ASTRO.M_EARTH_MSUN, a: 1.0, e: 0.02, incDeg: 6, phase: 0.5,
-      physR: 1.88 * ASTRO.R_EARTH_AU, visR: 0.24, color: '#ff5d2e',
+      description: 'Ultra-short-period molten super-Earth (~8.6 M⊕, real 0.0154 AU / 17.7 hr period).',
+      massMsun: 8.6 * ASTRO.M_EARTH_MSUN, a: 0.95, e: 0.02, incDeg: 6, phase: 0.5,
+      physR: 1.88 * ASTRO.R_EARTH_AU, visR: 0.22, color: '#ff5d2e',
     });
     const bPlanet = makeOrbiting({
       id: 'c55_b', name: '55 Cancri b (Galileo)', kind: 'gas_giant', parent: star,
-      description: 'Hot Jupiter orbiting in 14.6 days.',
-      massMsun: 0.83 * ASTRO.M_JUPITER_MSUN, a: 2.3, e: 0.01, incDeg: -3, phase: 2.4,
-      physR: 11 * ASTRO.R_EARTH_AU, visR: 0.36, color: '#eab308',
+      description: 'Hot Jupiter (real 0.115 AU, 14.65 d period).',
+      massMsun: 0.83 * ASTRO.M_JUPITER_MSUN, a: 1.85, e: 0.01, incDeg: -3, phase: 2.4,
+      physR: 11 * ASTRO.R_EARTH_AU, visR: 0.34, color: '#eab308',
+    });
+    const cPlanet = makeOrbiting({
+      id: 'c55_c', name: '55 Cancri c (Brahe)', kind: 'gas_giant', parent: star,
+      description: 'Saturn-mass warm giant (real 0.241 AU, 44.4 d period).',
+      massMsun: 0.17 * ASTRO.M_JUPITER_MSUN, a: 2.85, e: 0.05, incDeg: 2, phase: 1.2,
+      physR: 8 * ASTRO.R_EARTH_AU, visR: 0.28, color: '#d97706',
     });
     const fPlanet = makeOrbiting({
       id: 'c55_f', name: '55 Cancri f (Harriot)', kind: 'gas_giant', parent: star,
-      description: 'Saturn-mass giant orbiting in the outer habitable zone.',
-      massMsun: 0.14 * ASTRO.M_JUPITER_MSUN, a: 4.8, e: 0.12, incDeg: 9, phase: 4.2,
-      physR: 7 * ASTRO.R_EARTH_AU, visR: 0.3, color: '#60a5fa', hasRings: true, ringColor: '#bae6fd',
+      description: 'Habitable-zone giant (real 0.781 AU, 262 d period).',
+      massMsun: 0.14 * ASTRO.M_JUPITER_MSUN, a: 4.15, e: 0.12, incDeg: 9, phase: 4.2,
+      physR: 7 * ASTRO.R_EARTH_AU, visR: 0.29, color: '#60a5fa', hasRings: true, ringColor: '#bae6fd',
+    });
+    const dPlanet = makeOrbiting({
+      id: 'c55_d', name: '55 Cancri d (Lipperhey)', kind: 'gas_giant', parent: star,
+      description: 'Outer cold super-Jupiter (3.9 M_J, real 5.957 AU, 14.3 yr period).',
+      massMsun: 3.88 * ASTRO.M_JUPITER_MSUN, a: 6.45, e: 0.02, incDeg: 4, phase: 5.5,
+      physR: 11.2 * ASTRO.R_EARTH_AU, visR: 0.44, color: '#cbd5e1',
     });
     const world = new SimulationWorld();
-    world.loadBodies([star, ePlanet, bPlanet, fPlanet], {
-      units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.4, softening: 1e-4, collisionMode: 'disrupt',
+    world.loadBodies([star, ePlanet, bPlanet, cPlanet, fPlanet, dPlanet], {
+      units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.0, softening: 1e-4, collisionMode: 'disrupt',
     }, 'solar_system');
     (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
     return {
-      id: 'cancri_55', name: '55 Cancri (Lava World)', category: 'star_system',
-      subtitle: 'G8V Host · Molten Janssen (scaled from real 0.0154 AU / 17.7 hr period) & Hot Jupiters',
+      id: 'cancri_55', name: '55 Cancri (All 5 Planets)', category: 'star_system',
+      subtitle: 'G8V Host · Janssen (e), Galileo (b), Brahe (c), Harriot (f) & Lipperhey (d) (spacing scaled)',
       origin: { x: 860, y: -380, z: -680 },
       systemRadius: 65, beaconColor: '#ff9060',
       world, approachOffset: { x: -12, y: 7, z: 24 },
@@ -363,18 +398,69 @@ export class CosmosEngine {
     };
   }
 
+  private buildPsrB1257(): StarSystemRegion {
+    const ns: Body = {
+      id: 'psr1257_ns', name: 'PSR B1257+12 (Lich)', kind: 'neutron_star',
+      description: 'Millisecond pulsar (161 Hz) hosting the FIRST exoplanets ever discovered (1992).',
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ax: 0, ay: 0, az: 0,
+      mass: 1.4, initialMass: 14, physicalRadius: 11e3 / SI.AU_M, visualRadius: 0.24,
+      color: '#a5f3fc', temperatureK: 850000, luminosityLsun: 0.18, spectralClass: 'PSR (6.2 ms)',
+      evolutionStage: 'neutron_star', ageYr: 1e9, trail: [], alive: true,
+    };
+    const draugr = makeOrbiting({ id: 'p_draugr', name: 'Draugr (b)', kind: 'planet', parent: ns, description: 'Moon-sized world (0.02 M⊕, 0.19 AU, 25.3 d).', massMsun: 0.02 * ASTRO.M_EARTH_MSUN, a: 1.15, e: 0.0, incDeg: 3, phase: 0.4, physR: 0.3 * ASTRO.R_EARTH_AU, visR: 0.12, color: '#94a3b8' });
+    const polter = makeOrbiting({ id: 'p_polter', name: 'Poltergeist (c)', kind: 'planet', parent: ns, description: 'Super-Earth (4.3 M⊕, 0.36 AU, 66.5 d).', massMsun: 4.3 * ASTRO.M_EARTH_MSUN, a: 2.2, e: 0.018, incDeg: 5, phase: 2.3, physR: 1.5 * ASTRO.R_EARTH_AU, visR: 0.20, color: '#60a5fa' });
+    const phobe = makeOrbiting({ id: 'p_phobe', name: 'Phobetor (d)', kind: 'planet', parent: ns, description: 'Super-Earth (3.9 M⊕, 0.46 AU, 98.2 d).', massMsun: 3.9 * ASTRO.M_EARTH_MSUN, a: 2.85, e: 0.025, incDeg: 4, phase: 4.8, physR: 1.45 * ASTRO.R_EARTH_AU, visR: 0.19, color: '#818cf8' });
+    const world = new SimulationWorld();
+    world.loadBodies([ns, draugr, polter, phobe], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.8, softening: 1e-4, collisionMode: 'disrupt' }, 'sandbox');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
+    return {
+      id: 'psr_b1257', name: 'PSR B1257+12 (Pulsar Planets)', category: 'pulsar',
+      subtitle: '1992 Discovery · First Confirmed Exoplanets Orbiting a Millisecond Pulsar (2,300 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 48, beaconColor: '#a5f3fc',
+      world, approachOffset: { x: -10, y: 6, z: 22 }, hasRelativisticJet: true,
+    };
+  }
+
+  private buildK218(): StarSystemRegion {
+    const star = makeStarBody('k218_star', 'K2-18 (M2.5V)', 0.495, 0.46, 'Red dwarf hosting Hycean sub-Neptune candidate K2-18b (JWST CH₄ & CO₂ detection, 124 ly).');
+    star.color = '#ff8a5c';
+    const b = makeOrbiting({
+      id: 'k218_b', name: 'K2-18b (Hycean Sub-Neptune)', kind: 'planet', parent: star,
+      description: 'Sub-Neptune (8.6 M⊕, 2.6 R⊕) inside the habitable zone with H₂-rich atmosphere.',
+      massMsun: 8.63 * ASTRO.M_EARTH_MSUN, a: 1.9, e: 0.09, incDeg: 1.5, phase: 1.6,
+      physR: 2.61 * ASTRO.R_EARTH_AU, visR: 0.28, color: '#38bdf8',
+    });
+    const c = makeOrbiting({
+      id: 'k218_c', name: 'K2-18c (Inner Sub-Neptune)', kind: 'planet', parent: star,
+      description: 'Hot inner mini-Neptune (5.6 M⊕, 9.0 d orbit).',
+      massMsun: 5.62 * ASTRO.M_EARTH_MSUN, a: 0.9, e: 0.05, incDeg: 1.2, phase: 4.1,
+      physR: 2.36 * ASTRO.R_EARTH_AU, visR: 0.24, color: '#fb923c',
+    });
+    const world = new SimulationWorld();
+    world.loadBodies([star, c, b], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.8, softening: 1e-4, collisionMode: 'disrupt' }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
+    return {
+      id: 'k2_18', name: 'K2-18 (Hycean Sub-Neptune)', category: 'star_system',
+      subtitle: 'JWST Target · M2.5V Dwarf + Mini-Neptune K2-18b (CH₄/CO₂ Atmosphere, 124 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 42, beaconColor: '#38bdf8',
+      world, approachOffset: { x: -8, y: 5, z: 18 },
+    };
+  }
+
   private buildUnifiedCosmos(): void {
     // 1. Live N-body Star Systems, Binaries, Supernova, Pulsars & Black Holes scattered in TRUE 3D (varying Y altitude!)
     this.regions = [
       this.buildFromPreset({
         id: 'solar_system', name: 'Solar System', category: 'star_system',
-        subtitle: 'Sol (G2V) · 8 Planets · Asteroid Belt · Halley',
+        subtitle: 'Sol (G2V) · 8 Planets · 33+ Moons · 12 Dwarf/TNOs · Kirkwood Belt · Trojans · Spacecraft',
         presetId: 'solar_system', origin: { x: 0, y: 0, z: 0 }, systemRadius: 210,
         beaconColor: '#ffe8ba', approachOffset: { x: -20, y: 14, z: 48 },
       }),
       this.buildAlphaCentauri(),
       this.buildSirius(),
       this.buildCancri55(),
+      this.buildK218(),
+      this.buildPsrB1257(),
       this.buildFromPreset({
         id: 'trappist1', name: 'TRAPPIST-1', category: 'star_system',
         subtitle: 'M8V Ultra-Cool Dwarf · 7 Resonant Exoplanets',
@@ -389,7 +475,7 @@ export class CosmosEngine {
       }),
       this.buildFromPreset({
         id: 'betelgeuse', name: 'Betelgeuse Sector', category: 'supernova',
-        subtitle: '24 M☉ Hypergiant · Core-Collapse Supernova System',
+        subtitle: '18 M☉ Red Supergiant (M1-2 Ia-ab) · Core-Collapse Analog',
         presetId: 'stellar_evolution', origin: { x: 1920, y: -440, z: -1520 }, systemRadius: 85,
         beaconColor: '#93c5fd', approachOffset: { x: 14, y: 9.5, z: 30 },
       }),
@@ -397,7 +483,7 @@ export class CosmosEngine {
       this.buildVelaPulsar(),
       this.buildFromPreset({
         id: 'sgr_a', name: 'Sagittarius A*', category: 'black_hole',
-        subtitle: '4.15M M☉ SMBH · Relativistic S-Stars · Accretion Disk',
+        subtitle: '4.297M M☉ SMBH · Relativistic S-Stars · Accretion Disk (26,673 ly)',
         presetId: 'black_hole_lab', origin: { x: 0, y: 0, z: -2900 }, systemRadius: 95,
         beaconColor: '#ffaa55', approachOffset: { x: 8.5, y: 2.8, z: 24.5 },
       }),
@@ -441,6 +527,30 @@ export class CosmosEngine {
         origin: { x: -1620, y: 740, z: -1850 }, radius: 290,
         colors: ['#f97316', '#0ea5e9', '#be185d'], starCount: 120,
       },
+      {
+        id: 'eta_carinae', name: 'Eta Carinae (Homunculus)', kind: 'homunculus',
+        subtitle: 'Luminous Blue Variable Binary · Bipolar Dust Lobes (7,500 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 135,
+        colors: ['#fbbf24', '#fb7185', '#bae6fd'], starCount: 30,
+      },
+      {
+        id: 'veil_nebula', name: 'Veil Nebula (Cygnus Loop)', kind: 'veil',
+        subtitle: 'Expanding Supernova Shell Filaments (2,400 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 155,
+        colors: ['#38bdf8', '#f43f5e', '#c084fc'], starCount: 35,
+      },
+      {
+        id: 'cassiopeia_a', name: 'Cassiopeia A (SN ~1680)', kind: 'supernova_remnant',
+        subtitle: 'Youngest Known Milky Way Supernova Remnant (11,000 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 118,
+        colors: ['#f97316', '#38bdf8', '#ef4444'], hasPulsar: true, starCount: 20,
+      },
+      {
+        id: 'sn_1987a', name: 'SN 1987A (Triple Ring)', kind: 'triple_ring',
+        subtitle: 'Iconic Hourglass Supernova Rings in LMC (168,000 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 165,
+        colors: ['#fb7185', '#fde68a', '#60a5fa'], starCount: 18,
+      },
     ];
 
     // 3. True 3D Star Clusters (Open reflection clusters & spherical Globular Clusters!)
@@ -470,22 +580,22 @@ export class CosmosEngine {
       },
       {
         id: 'lmc', name: 'Large Magellanic Cloud',
-        subtitle: 'Irregular Satellite Galaxy Orbiting Milky Way',
-        origin: { x: -3200, y: -2600, z: -5200 }, radius: 1500, tiltX: 0.45, tiltZ: -0.3,
+        subtitle: 'Irregular Satellite Galaxy Orbiting Milky Way (i = 35°)',
+        origin: { x: -3200, y: -2600, z: -5200 }, radius: 1500, tiltX: 0.611, tiltZ: 2.13,
         arms: 1, starCount: 3200, coreColor: '#fde68a', armColor: '#93c5fd', knotColor: '#ec4899',
         kind: 'irregular', spinSpeed: 0.0025, phase: 0.3,
       },
       {
         id: 'smc', name: 'Small Magellanic Cloud',
-        subtitle: 'Dwarf Irregular Companion to Milky Way',
-        origin: { x: -4900, y: -3400, z: -3800 }, radius: 950, tiltX: -0.25, tiltZ: 0.5,
+        subtitle: 'Dwarf Irregular Companion to Milky Way (i = 68°)',
+        origin: { x: -4900, y: -3400, z: -3800 }, radius: 950, tiltX: 1.187, tiltZ: 0.785,
         arms: 1, starCount: 1900, coreColor: '#fef3c7', armColor: '#bae6fd', knotColor: '#f472b6',
         kind: 'irregular', spinSpeed: 0.002, phase: 1.1,
       },
       {
         id: 'andromeda_m31', name: 'Andromeda Galaxy (M31)',
-        subtitle: 'Largest Local Group Spiral · 2.5 Mly Away',
-        origin: { x: 8200, y: 3100, z: -15800 }, radius: 7000, tiltX: -0.68, tiltZ: 0.42,
+        subtitle: 'Largest Local Group Spiral · 2.5 Mly (i = 77.5°, PA = 38°)',
+        origin: { x: 8200, y: 3100, z: -15800 }, radius: 7000, tiltX: 1.353, tiltZ: 0.663,
         arms: 2, starCount: 13000, coreColor: '#ffe0b2', armColor: '#93b8ff', knotColor: '#e879a9',
         kind: 'spiral', spinSpeed: 0.0032, phase: 1.2,
       },
@@ -498,15 +608,15 @@ export class CosmosEngine {
       },
       {
         id: 'triangulum_m33', name: 'Triangulum Galaxy (M33)',
-        subtitle: 'Third-Largest Local Group Spiral',
-        origin: { x: -9200, y: 4200, z: -17500 }, radius: 3300, tiltX: 0.55, tiltZ: -0.35,
+        subtitle: 'Third-Largest Local Group Spiral (i = 54°, PA = 23°)',
+        origin: { x: -9200, y: 4200, z: -17500 }, radius: 3300, tiltX: 0.942, tiltZ: 0.401,
         arms: 3, starCount: 5200, coreColor: '#fde68a', armColor: '#7dd3fc', knotColor: '#f472b6',
         kind: 'spiral', spinSpeed: 0.0055, phase: 2.1,
       },
       {
         id: 'whirlpool_m51', name: 'Whirlpool Galaxy (M51)',
-        subtitle: 'Grand-Design Interacting Spiral + Companion',
-        origin: { x: 15800, y: -5600, z: -6400 }, radius: 4200, tiltX: 0.35, tiltZ: 0.65,
+        subtitle: 'Grand-Design Interacting Spiral + Companion (i = 22°, PA = 172°)',
+        origin: { x: 15800, y: -5600, z: -6400 }, radius: 4200, tiltX: 0.384, tiltZ: 3.002,
         arms: 2, starCount: 6500, coreColor: '#ffedc2', armColor: '#7cb5ff', knotColor: '#f472b6',
         kind: 'whirlpool', spinSpeed: 0.004, phase: 0.6,
       },
@@ -519,17 +629,59 @@ export class CosmosEngine {
       },
       {
         id: 'sombrero_m104', name: 'Sombrero Galaxy (M104)',
-        subtitle: 'Unbarred Spiral with Prominent Dust Halo',
-        origin: { x: 15400, y: -2600, z: 12600 }, radius: 4100, tiltX: 1.38, tiltZ: -0.22,
+        subtitle: 'Unbarred Spiral with Prominent Dust Halo (i = 84°, PA = 90°)',
+        origin: { x: 15400, y: -2600, z: 12600 }, radius: 4100, tiltX: 1.466, tiltZ: 1.571,
         arms: 2, starCount: 4500, coreColor: '#ffedc2', armColor: '#cbd5e1', knotColor: '#fda4af',
         kind: 'spiral', spinSpeed: 0.0028, phase: 0.8,
       },
       {
         id: 'ngc1300', name: 'NGC 1300',
-        subtitle: 'Classic Barred Spiral Galaxy',
-        origin: { x: -1400, y: 12800, z: 13200 }, radius: 4400, tiltX: -0.45, tiltZ: 0.15,
+        subtitle: 'Classic Barred Spiral Galaxy (i = 49°, PA = 106°)',
+        origin: { x: -1400, y: 12800, z: 13200 }, radius: 4400, tiltX: 0.855, tiltZ: 1.850,
         arms: 2, starCount: 4800, coreColor: '#fde68a', armColor: '#8cbcff', knotColor: '#e879a9',
         kind: 'barred_spiral', spinSpeed: 0.0035, phase: 2.6,
+      },
+      {
+        id: 'm82_starburst', name: 'Cigar Galaxy (M82)',
+        subtitle: 'Starburst Galaxy with Bipolar Superwind Plumes (12 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 2900, tiltX: 1.42, tiltZ: 0.4,
+        arms: 2, starCount: 4200, coreColor: '#fff1d6', armColor: '#93c5fd', knotColor: '#fb7185',
+        kind: 'starburst', spinSpeed: 0.004, phase: 0.2,
+      },
+      {
+        id: 'centaurus_a', name: 'Centaurus A (NGC 5128)',
+        subtitle: 'Active Radio Galaxy · Warped Dust Lane & Twin Lobes (13 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 3400, tiltX: 0.55, tiltZ: -0.35,
+        arms: 0, starCount: 4400, coreColor: '#ffe4be', armColor: '#fcd3a1', knotColor: '#60a5fa',
+        kind: 'radio_galaxy', spinSpeed: 0.0014, phase: 0, hasRelativisticJet: true,
+      },
+      {
+        id: 'antennae', name: 'Antennae Galaxies (NGC 4038/39)',
+        subtitle: 'Colliding Spiral Pair with Tidal Tails (45 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 4200, tiltX: 0.35, tiltZ: 0.22,
+        arms: 2, starCount: 5400, coreColor: '#ffd79b', armColor: '#7cb5ff', knotColor: '#ec4899',
+        kind: 'antennae', spinSpeed: 0.0025, phase: 0.7,
+      },
+      {
+        id: 'cartwheel', name: 'Cartwheel Galaxy',
+        subtitle: 'Head-On Collisional Ring Galaxy (500 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 3600, tiltX: 0.42, tiltZ: -0.18,
+        arms: 8, starCount: 4800, coreColor: '#fef3c7', armColor: '#60a5fa', knotColor: '#f472b6',
+        kind: 'cartwheel', spinSpeed: 0.003, phase: 0.3,
+      },
+      {
+        id: 'hoags_object', name: "Hoag's Object",
+        subtitle: 'Rare Symmetric Ring Galaxy (600 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 3200, tiltX: 0.25, tiltZ: 0.15,
+        arms: 0, starCount: 4200, coreColor: '#fde68a', armColor: '#7dd3fc', knotColor: '#bae6fd',
+        kind: 'hoag', spinSpeed: 0.0022, phase: 0,
+      },
+      {
+        id: 'jades_gs_z14', name: 'JADES-GS-z14-0 (z ≈ 14.3)',
+        subtitle: 'JWST Record Early Galaxy · Only ~290 Myr After Big Bang!',
+        origin: { x: 0, y: 0, z: 0 }, radius: 1350, tiltX: 0.1, tiltZ: 0.2,
+        arms: 0, starCount: 2200, coreColor: '#ff7048', armColor: '#ef4444', knotColor: '#fbbf24',
+        kind: 'jwst_highz', spinSpeed: 0.005, phase: 0,
       },
     ];
 
@@ -577,13 +729,59 @@ export class CosmosEngine {
       },
       {
         id: 'qso_3c273', name: '3C 273 (Blazar/Quasar)', kind: 'quasar',
-        subtitle: 'First Identified Quasar · Blazing Relativistic Beam',
+        subtitle: '886M M☉ Blazar · One-Sided Relativistically Beamed Jet (2.44 Bly)',
         origin: { x: -13800, y: 5400, z: -21400 }, radius: 195, color: '#bae6fd',
+        oneSidedJet: true,
       },
       {
         id: 'abell_2218', name: 'Abell 2218 (Einstein Ring)', kind: 'einstein_cluster',
         subtitle: 'Massive Galaxy Cluster Warping Background Galaxies Into Arcs',
         origin: { x: 3200, y: -8800, z: -23800 }, radius: 1400, color: '#7dd3fc',
+      },
+      {
+        id: 'fomalhaut', name: 'Fomalhaut Debris Disk', kind: 'debris_disk',
+        subtitle: 'A3V Star with Sculpted Icy Debris Ring (25.1 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 34, color: '#cbd5e1',
+      },
+      {
+        id: 'wr_104', name: 'WR 104 (Wolf–Rayet Pinwheel)', kind: 'wr_pinwheel',
+        subtitle: 'Colliding-Wind Binary Painting a Spiral Dust Tail (8,400 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 55, color: '#fbbf24',
+      },
+      {
+        id: 'magnetar_sgr1806', name: 'SGR 1806-20 (Magnetar)', kind: 'magnetar',
+        subtitle: 'Ultra-Magnetized Neutron Star (10¹⁵ Gauss Field, 28,000 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 28, color: '#a855f7',
+      },
+      {
+        id: 'psr_j0737', name: 'PSR J0737-3039 (Double Pulsar)', kind: 'double_pulsar',
+        subtitle: 'Only Known Double Pulsar · Strong-Field GR Timing Lab (2,400 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 26, color: '#67e8f9',
+      },
+      {
+        id: 'ss_433', name: 'SS 433 (Microquasar)', kind: 'microquasar',
+        subtitle: 'Black Hole / Binary Launching Precessing 0.26c Corkscrew Jets',
+        origin: { x: 0, y: 0, z: 0 }, radius: 52, color: '#38bdf8',
+      },
+      {
+        id: 'fermi_bubbles', name: 'Fermi & eROSITA Bubbles', kind: 'fermi_bubbles',
+        subtitle: 'Colossal 50,000-ly Bipolar Gamma/X-Ray Lobes Above Sgr A*',
+        origin: { x: 0, y: 0, z: 0 }, radius: 2400, color: '#c084fc',
+      },
+      {
+        id: 'sgr_dwarf', name: 'Sagittarius Dwarf Stream', kind: 'sgr_dwarf',
+        subtitle: 'Dwarf Galaxy Being Tidally Shredded Around the Milky Way',
+        origin: { x: 0, y: 0, z: 0 }, radius: 1400, color: '#fbbf24',
+      },
+      {
+        id: 'frb_121102', name: 'FRB 121102 (Fast Radio Burst)', kind: 'frb',
+        subtitle: 'Repeating Millisecond Radio Burst Repeater (3.0 Bly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 280, color: '#22d3ee',
+      },
+      {
+        id: 'bootes_void', name: 'Boötes Void (Great Nothing)', kind: 'bootes_void',
+        subtitle: 'Colossal ~330 Mly Spherical Underdense Cosmic Void (700 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 1850, color: '#475569',
       },
     ];
 

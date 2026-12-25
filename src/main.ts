@@ -93,6 +93,7 @@ function main(): void {
 
   const chkTrails = document.getElementById('chk-trails') as HTMLInputElement;
   const chkLabels = document.getElementById('chk-labels') as HTMLInputElement;
+  const chkConstellations = document.getElementById('chk-constellations') as HTMLInputElement;
   const chkGrid = document.getElementById('chk-grid') as HTMLInputElement;
   const chkHz = document.getElementById('chk-hz') as HTMLInputElement;
   const chkVel = document.getElementById('chk-vel') as HTMLInputElement;
@@ -231,9 +232,14 @@ function main(): void {
   });
 
   speedSlider.addEventListener('input', () => {
-    const mult = Math.pow(10, parseFloat(speedSlider.value));
+    const exp = parseFloat(speedSlider.value);
+    const mult = Math.pow(10, exp);
     cosmos.globalSpeedMult = mult;
-    speedLabel.textContent = `${mult >= 10 ? mult.toFixed(0) : mult.toFixed(1)}×`;
+    if (mult >= 10) speedLabel.textContent = `${mult.toFixed(0)}×`;
+    else if (mult >= 0.1) speedLabel.textContent = `${mult.toFixed(1)}×`;
+    else if (mult >= 0.01) speedLabel.textContent = `${mult.toFixed(2)}×`;
+    else if (mult >= 0.001) speedLabel.textContent = `${mult.toFixed(3)}×`;
+    else speedLabel.textContent = `${mult.toFixed(4)}×`;
   });
 
   modeInspectBtn.addEventListener('click', () => setCursorMode('inspect'));
@@ -264,6 +270,7 @@ function main(): void {
 
   chkTrails.addEventListener('change', () => { renderer.overlays.showTrails = chkTrails.checked; });
   chkLabels.addEventListener('change', () => { renderer.overlays.showLabels = chkLabels.checked; });
+  chkConstellations.addEventListener('change', () => { renderer.overlays.showConstellations = chkConstellations.checked; });
   chkGrid.addEventListener('change', () => { renderer.overlays.showGravityGrid = chkGrid.checked; });
   chkHz.addEventListener('change', () => { renderer.overlays.showHabitableZone = chkHz.checked; });
   chkVel.addEventListener('change', () => { renderer.overlays.showVelocityVectors = chkVel.checked; });

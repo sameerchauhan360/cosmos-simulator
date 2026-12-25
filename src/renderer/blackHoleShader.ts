@@ -31,6 +31,7 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
       uDiskTilt: { value: new THREE.Matrix3() },
       uHasSky: { value: 0.0 },
       uSkyTex: { value: null },
+      uSkyInvMat: { value: new THREE.Matrix3() },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -50,6 +51,7 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
       uniform mat3 uDiskTilt;
       uniform float uHasSky;
       uniform sampler2D uSkyTex;
+      uniform mat3 uSkyInvMat;
       varying vec3 vWorldPos;
 
       float hash31(vec3 p) {
@@ -88,7 +90,7 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
         return v;
       }
 
-      vec3 sampleDiskColor(float normR, float angle, float radius, float doppler) {
+      vec3 sampleDiskColor(float normR, float angle, float radius, float doppler, float rHorizon, float rInner) {
         // Differential Keplerian shear (inner orbits whip around faster)
         float omega = 1.4 / pow(max(radius / uRs, 1.5), 1.35);
         float swirl = angle + uTime * omega + 6.5 / max(radius / uRs, 1.2);
@@ -98,20 +100,26 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
         float wisps = fbm(p * 1.7 + vec3(uTime * 0.12, -uTime * 0.08, 0.0));
         float fine = noise3(vec3(cos(swirl * 2.0) * 5.0, sin(swirl * 2.0) * 5.0, radius / uRs * 3.5));
 
-        float density = (0.35 + 0.65 * wisps) * (0.55 + 0.45 * rings) * (0.72 + 0.35 * fine);
-        float innerEdge = smoothstep(0.0, 0.08, normR);
-        float outerEdge = 1.0 - smoothstep(0.32, 1.0, normR);
-        density *= innerEdge * outerEdge;
+        // Physical Novikov–Thorne-inspired radial emissivity profile:
+        // T(r) ∝ (r/r_ISCO)^(-3/4) * (1 - sqrt(r_ISCO/r))^(1/4) -> peaks cleanly just outside r_ISCO!
+        float xRatio = max(radius / max(rInner, 1e-4), 1.001);
+        float ntTemp = pow(xRatio, -0.75) * pow(max(0.0, 1.0 - sqrt(1.0 / xRatio)), 0.25);
+        float ntBoost = clamp(ntTemp * 2.35, 0.0, 1.45);
 
-        // Physical temperature gradient: blinding white-gold inner ISCO -> fiery amber -> deep crimson outer
+        float density = (0.35 + 0.65 * wisps) * (0.55 + 0.45 * rings) * (0.72 + 0.35 * fine);
+        float innerEdge = smoothstep(0.0, 0.05, normR);
+        float outerEdge = 1.0 - smoothstep(0.32, 1.0, normR);
+        density *= innerEdge * outerEdge * (0.35 + 0.85 * ntBoost);
+
+        // Physical temperature gradient driven by Novikov–Thorne peak -> amber -> crimson outer
         vec3 cInner = vec3(1.0, 0.96, 0.88);
         vec3 cMid = vec3(1.0, 0.56, 0.18);
         vec3 cOuter = vec3(0.48, 0.09, 0.03);
-        vec3 col = mix(cInner, cMid, smoothstep(0.0, 0.34, normR));
-        col = mix(col, cOuter, smoothstep(0.34, 0.96, normR));
+        vec3 col = mix(cInner, cMid, smoothstep(0.0, 0.32, normR));
+        col = mix(col, cOuter, smoothstep(0.32, 0.96, normR));
 
-        // Relativistic Doppler beaming + physical gravitational redshift factor sqrt(1 - Rs/r)!
-        float gravRedshift = sqrt(clamp(1.0 - uRs / max(radius, uRs * 1.05), 0.12, 1.0));
+        // Relativistic Doppler beaming + horizon-referenced gravitational redshift
+        float gravRedshift = sqrt(clamp(1.0 - rHorizon / max(radius, rHorizon * 1.04), 0.14, 1.0));
         float beaming = pow(clamp(1.0 + 0.52 * doppler, 0.32, 1.78), 2.15) * gravRedshift;
         col = mix(col, vec3(0.75, 0.88, 1.0), clamp(doppler * 0.45, 0.0, 0.5));
         col = mix(col, vec3(0.72, 0.16, 0.03), clamp(-doppler * 0.4 + (1.0 - gravRedshift) * 0.65, 0.0, 0.65));
@@ -119,18 +127,27 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
         return col * density * beaming * (2.05 + uFlare * 1.15);
       }
 
-      // Sample REAL Milky Way panorama along deflected null-geodesic ray for genuine Einstein lensing!
-      vec3 sampleLensedBgGlow(vec3 rd) {
+      // Sample REAL Milky Way panorama along deflected world-space ray matching skyMesh (rotation.y = +PI/2)!
+      vec3 sampleLensedBgGlow(vec3 diskDir) {
+        // Transform from disk-aligned frame back to world space (transpose of orthonormal uDiskTilt)
+        mat3 tiltInv = mat3(
+          uDiskTilt[0][0], uDiskTilt[1][0], uDiskTilt[2][0],
+          uDiskTilt[0][1], uDiskTilt[1][1], uDiskTilt[2][1],
+          uDiskTilt[0][2], uDiskTilt[1][2], uDiskTilt[2][2]
+        );
+        vec3 w = normalize(tiltInv * diskDir);
         if (uHasSky > 0.5) {
-          vec3 n = normalize(rd);
-          float u = atan(n.z, n.x) / (2.0 * 3.14159265) + 0.5;
+          // Apply exact inverse of skyMesh's 60.2° Galactic->Ecliptic orientation matrix!
+          vec3 n = normalize(uSkyInvMat * w);
+          // Match Three.js SphereGeometry UV mapping (x = -cos(2πu)sinθ, z = sin(2πu)sinθ, uv.y = 1 - θ/π)
+          float u = fract(atan(n.z, -n.x) / (2.0 * 3.14159265) + 1.0);
           float v = asin(clamp(n.y, -1.0, 1.0)) / 3.14159265 + 0.5;
           vec3 tex = texture2D(uSkyTex, vec2(u, v)).rgb;
           return pow(max(tex, vec3(0.0)), vec3(1.25)) * 1.15;
         }
-        float bq = (rd.y * 0.9 + rd.x * 0.25) * 4.5;
+        float bq = (w.y * 0.9 + w.x * 0.25) * 4.5;
         float band = exp(-(bq * bq));
-        float n = fbm(rd * 6.0);
+        float n = fbm(w * 6.0);
         return vec3(0.09, 0.13, 0.22) * band * n * 0.55;
       }
 
@@ -139,8 +156,12 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
         vec3 rd = normalize(vWorldPos - cameraPosition);
 
         float outerBound = uRs * 14.0;
-        // Exact Bardeen–Press–Teukolsky prograde Kerr ISCO radius supplied via uIscoRs!
-        float rInner = uRs * max(1.38, uIscoRs);
+        // Exact Kerr outer event horizon r_+ = (1 + sqrt(1 - a*²)) / 2 * Rs
+        float aClamped = clamp(uSpin, -0.998, 0.998);
+        float rPlusRs = 0.5 * (1.0 + sqrt(max(0.0, 1.0 - aClamped * aClamped)));
+        float rHorizon = uRs * rPlusRs;
+        // Exact Bardeen–Press–Teukolsky prograde Kerr ISCO radius supplied via uIscoRs (kept just outside r_+)
+        float rInner = uRs * max(uIscoRs, rPlusRs * 1.06);
         float rOuter = uRs * 7.6;
 
         // If camera is far outside bounding sphere, jump ray to front of bounding sphere
@@ -173,7 +194,7 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
           float r = length(pos);
           minDist = min(minDist, r);
 
-          if (r < uRs * mix(1.03, 0.88, clamp(uSpin, 0.0, 0.998))) {
+          if (r < rHorizon) {
             hitHorizon = true;
             break;
           }
@@ -222,7 +243,7 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
                 : exp(-(vNorm * vNorm));
               float weight = prevY * curY <= 0.0 ? 0.68 : (stepSize / (uRs * 0.42)) * verticalFade * 0.48;
 
-              vec3 dCol = sampleDiskColor(normR, angle, sr, doppler);
+              vec3 dCol = sampleDiskColor(normR, angle, sr, doppler, rHorizon, rInner);
               accum += transmittance * dCol * weight;
               float alphaStep = clamp(length(dCol) * weight * 0.42, 0.0, 0.85);
               transmittance *= (1.0 - alphaStep);
@@ -231,11 +252,15 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
           }
         }
 
-        // Sharp Einstein Photon Ring & REAL lensed Milky Way background distortion!
+        // Sharp Boyer–Lindquist equatorial photon ring (prograde/retrograde asymmetry!) & real lensed Milky Way
         if (!hitHorizon) {
-          float ringDist = abs(minDist - uRs * 1.48) / uRs;
+          float proSign = clamp(dot(normalize(cross(spinAxis, pos + vec3(1e-5, 0.0, 0.0))), -dir), -1.0, 1.0);
+          float rPhPro = (1.0 + cos(0.6666667 * acos(clamp(-aClamped, -1.0, 1.0)))) * uRs;
+          float rPhRetro = (1.0 + cos(0.6666667 * acos(clamp(aClamped, -1.0, 1.0)))) * uRs;
+          float rPhEff = mix(rPhRetro, rPhPro, proSign * 0.5 + 0.5);
+          float ringDist = abs(minDist - rPhEff) / uRs;
           float photonRing = exp(-ringDist * 22.0) * 1.55;
-          float outerGlow = exp(-max(0.0, minDist - uRs * 1.45) / (uRs * 0.72)) * 0.24;
+          float outerGlow = exp(-max(0.0, minDist - rPhEff) / (uRs * 0.72)) * 0.24;
           accum += transmittance * vec3(1.0, 0.84, 0.56) * (photonRing + outerGlow) * (1.0 + uFlare * 0.55);
           vec3 origDir = normalize(uDiskTilt * rd);
           float deflect = length(dir - origDir);

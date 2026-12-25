@@ -44,7 +44,7 @@
             <button id="btn-play" type="button" class="dock-btn dock-play" title="Play / Pause (Space)">⏸</button>
             <button id="btn-reset" type="button" class="dock-btn" title="Reset Universe (R)">↺</button>
             <label class="dock-speed" for="speed-slider" title="Time Speed Multiplier">
-              <input id="speed-slider" type="range" min="-2" max="2.5" step="0.05" value="0" aria-label="Simulation speed multiplier" />
+              <input id="speed-slider" type="range" min="-4" max="2.5" step="0.05" value="0" aria-label="Simulation speed multiplier" />
               <span id="speed-label" class="mono">1.0×</span>
             </label>
             <span class="dock-sep" aria-hidden="true"></span>
@@ -173,6 +173,10 @@
             <label class="check-row" for="chk-labels">
               <input id="chk-labels" type="checkbox" />
               <span>Local Body Labels (L)</span>
+            </label>
+            <label class="check-row" for="chk-constellations">
+              <input id="chk-constellations" type="checkbox" checked />
+              <span>Constellation Lines</span>
             </label>
             <label class="check-row" for="chk-grid">
               <input id="chk-grid" type="checkbox" />

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { computeGMSTRad, computeMoonRelativeStateAU, computePlanetStateJ2000, JPL_J2000_PLANETS, solveKepler } from '../src/engine/ephemeris.ts';
+import {
+  computeGMSTRad,
+  computeIAUSpinAngleRad,
+  computeMoonRelativeStateAU,
+  computePlanetStateJ2000,
+  getIAUPoleVectorThree,
+  JPL_J2000_PLANETS,
+  MAJOR_MOON_SPECS,
+  solveKepler,
+} from '../src/engine/ephemeris.ts';
 import { analyticalPerihelionPrecessionRad } from '../src/engine/integrator.ts';
 import { SimulationWorld } from '../src/engine/SimulationWorld.ts';
 import { collapseStarToRemnant, computeMainSequenceProps } from '../src/engine/stellarPhysics.ts';
@@ -9,7 +18,7 @@ import { PRESETS } from '../src/presets/presets.ts';
 import { CosmosEngine } from '../src/universe/CosmosEngine.ts';
 import { computeScaleFactor, evaluateCosmicEpoch } from '../src/universe/cosmology.ts';
 import { applySavedCosmos, serializeCosmos } from '../src/universe/persistence.ts';
-import { REAL_SKY_CATALOG, skyToCosmosXYZ } from '../src/universe/skyCoords.ts';
+import { getGalacticSkyBasisEcliptic, REAL_SKY_CATALOG, skyToCosmosXYZ } from '../src/universe/skyCoords.ts';
 
 describe('Astrophysical Constants & Relativistic Quantities', () => {
   it('computes accurate G_AU (~4*pi^2) and Solar Schwarzschild radius (~2.953 km)', () => {
@@ -182,8 +191,8 @@ describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
     const sgrA = skyToCosmosXYZ(REAL_SKY_CATALOG.sgr_a.ra, REAL_SKY_CATALOG.sgr_a.dec, REAL_SKY_CATALOG.sgr_a.distLy);
     const m31 = skyToCosmosXYZ(REAL_SKY_CATALOG.andromeda_m31.ra, REAL_SKY_CATALOG.andromeda_m31.dec, REAL_SKY_CATALOG.andromeda_m31.distLy);
 
-    // Sagittarius A* points straight toward -Z (Galactic Center convention)
-    expect(sgrA.z).toBeLessThan(-2400);
+    // In TRUE Ecliptic J2000 (λ ≈ 266.8°, β ≈ -5.6°), Sagittarius A* lies toward -Y_ecl -> +Z in Three.js Y-up!
+    expect(sgrA.z).toBeGreaterThan(2400);
     expect(Math.hypot(ac.x, ac.y, ac.z)).toBeLessThan(Math.hypot(orion.x, orion.y, orion.z));
     expect(Math.hypot(orion.x, orion.y, orion.z)).toBeLessThan(Math.hypot(sgrA.x, sgrA.y, sgrA.z));
     expect(Math.hypot(sgrA.x, sgrA.y, sgrA.z)).toBeLessThan(Math.hypot(m31.x, m31.y, m31.z));
@@ -247,4 +256,89 @@ describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
     checkSurvivesAtA('earth', 1.0);
     checkSurvivesAtA('mars', 1.524);
   }, 15000);
+
+  it('validates IAU WGCCRE planet pole tilts, dwarf planets/asteroids, and 19 epoch moons', () => {
+    const earthPole = getIAUPoleVectorThree('earth')!;
+    const earthTiltDeg = Math.acos(earthPole.y) * (180 / Math.PI);
+    expect(earthTiltDeg).toBeCloseTo(23.439, 2);
+    expect(earthPole.z).toBeLessThan(0); // Dec leans North away from Sun
+
+    const uranusPole = getIAUPoleVectorThree('uranus')!;
+    const uranusIauNorthDeg = Math.acos(uranusPole.y) * (180 / Math.PI);
+    // IAU WGCCRE defines north pole above the invariable plane (82.23°), with negative wDot -> 97.77° retrograde obliquity!
+    expect(uranusIauNorthDeg).toBeCloseTo(82.28, 1);
+    expect(180 - uranusIauNorthDeg).toBeCloseTo(97.72, 1);
+
+    // Earth rotates ~360.99° per solar day
+    const t0 = new Date('2026-01-01T00:00:00Z');
+    const t1 = new Date('2026-01-02T00:00:00Z');
+    expect(computeIAUSpinAngleRad('earth', t1)).not.toBeCloseTo(computeIAUSpinAngleRad('earth', t0), 2);
+
+    // Dwarf planets & major asteroids present with real J2000 elements
+    const cosmos = new CosmosEngine();
+    const solar = cosmos.getRegion('solar_system')!;
+    for (const [id, expectedA] of [
+      ['vesta', 2.362],
+      ['ceres', 2.768],
+      ['pallas', 2.772],
+      ['haumea', 43.132],
+      ['makemake', 45.430],
+      ['eris', 67.864],
+    ] as const) {
+      const b = solar.world.bodies.find((x) => x.id === id);
+      expect(b).toBeDefined();
+      const orb = computeOrbitalElements(b!, solar.world.bodies, solar.world.config)!;
+      expect(orb.semiMajorAxis).toBeCloseTo(expectedA, 1);
+    }
+
+    // 33 major & irregular epoch moons incl. retrograde Triton, Phoebe, Pluto-Charon (+Styx/Kerberos), Haumea (+Hiʻiaka/Namaka), Eris-Dysnomia, Makemake-MK2, Amalthea, Hyperion, Nereid
+    expect(MAJOR_MOON_SPECS.length).toBe(33);
+    const triton = MAJOR_MOON_SPECS.find((m) => m.id === 'triton')!;
+    expect(triton.nDegDay).toBeLessThan(0);
+    expect(triton.inclDeg).toBeCloseTo(156.865, 2);
+    expect(MAJOR_MOON_SPECS.find((m) => m.id === 'charon')).toBeDefined();
+    expect(MAJOR_MOON_SPECS.find((m) => m.id === 'phoebe')!.nDegDay).toBeLessThan(0);
+    expect(MAJOR_MOON_SPECS.find((m) => m.id === 'dysnomia')).toBeDefined();
+
+    const io = MAJOR_MOON_SPECS.find((m) => m.id === 'io')!;
+    const europa = MAJOR_MOON_SPECS.find((m) => m.id === 'europa')!;
+    const ganymede = MAJOR_MOON_SPECS.find((m) => m.id === 'ganymede')!;
+    expect(io.nDegDay / europa.nDegDay).toBeCloseTo(2.0, 1);
+    expect(europa.nDegDay / ganymede.nDegDay).toBeCloseTo(2.0, 1);
+  });
+
+  it('aligns Galactic plane at true ~60.2° to Ecliptic J2000 and includes TNOs, Trojans, Kirkwood gaps & new exoplanet systems', () => {
+    const basis = getGalacticSkyBasisEcliptic();
+    const tiltDeg = Math.acos(Math.max(-1, Math.min(1, basis.up.y))) * (180 / Math.PI);
+    expect(tiltDeg).toBeCloseTo(60.2, 0);
+
+    const cosmos = new CosmosEngine();
+    const solar = cosmos.getRegion('solar_system')!;
+    // Kirkwood gaps depleted in 3:1 (2.50 AU) & 5:2 (2.82 AU)
+    const sun = solar.world.bodies.find((b) => b.id === 'sun')!;
+    const beltBodies = solar.world.bodies.filter((b) => b.id.startsWith('ast_'));
+    const gap31 = beltBodies.filter((b) => {
+      const orb = computeOrbitalElements(b, [sun, b], solar.world.config);
+      return orb && Math.abs(orb.semiMajorAxis - 2.50) < 0.04;
+    });
+    expect(gap31.length).toBe(0);
+
+    // Jupiter Trojans present
+    expect(solar.world.bodies.filter((b) => b.id.startsWith('trojan_L4_')).length).toBe(24);
+    expect(solar.world.bodies.filter((b) => b.id.startsWith('trojan_L5_')).length).toBe(24);
+
+    // Interstellar visitors hyperbolic (unbound, e > 1)
+    const oum = solar.world.bodies.find((b) => b.id === 'oumuamua')!;
+    const oumOrb = computeOrbitalElements(oum, [sun, oum], solar.world.config)!;
+    expect(oumOrb.bound).toBe(false);
+    expect(oumOrb.eccentricity).toBeGreaterThan(1.1);
+
+    // New regions & all 5 planets in 55 Cancri
+    const c55 = cosmos.getRegion('cancri_55')!;
+    expect(c55.world.bodies.filter((b) => b.kind === 'planet' || b.kind === 'gas_giant').length).toBe(5);
+    expect(cosmos.getRegion('psr_b1257')).toBeDefined();
+    expect(cosmos.getRegion('k2_18')).toBeDefined();
+    expect(cosmos.galaxies.find((g) => g.id === 'jades_gs_z14')).toBeDefined();
+    expect(cosmos.exotics.find((e) => e.id === 'fermi_bubbles')).toBeDefined();
+  });
 });

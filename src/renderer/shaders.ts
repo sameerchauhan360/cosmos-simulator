@@ -139,7 +139,10 @@ export function createStarMaterial(hexColor: string, surfaceTex?: THREE.Texture)
 
         vec3 surf;
         if (uHasTex > 0.5) {
-          vec2 driftUv = vec2(fract(vUv.x + uTime * 0.004), vUv.y);
+          // Real differential solar rotation: equator (~25 d) drifts faster than poles (~34 d)
+          float lat2 = clamp(p.y * p.y, 0.0, 1.0);
+          float diffRate = mix(0.0052, 0.0036, lat2);
+          vec2 driftUv = vec2(fract(vUv.x + uTime * diffRate), vUv.y);
           vec3 tCol = texture2D(uTex, driftUv).rgb;
           vec3 liveCol = tCol * (0.86 + 0.28 * g1);
           surf = mix(liveCol, liveCol * uColor * 1.3, 0.28);
@@ -275,6 +278,11 @@ export function createEarthLikeMaterial(opts: {
       uOccPos: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
       uOccRad: { value: [0.0, 0.0, 0.0, 0.0] },
       uEclipseTint: { value: new THREE.Color(opts.eclipseTint ?? '#050508') },
+      uHasRingShadow: { value: 0.0 },
+      uPlanetCenter: { value: new THREE.Vector3() },
+      uRingNormal: { value: new THREE.Vector3(0, 1, 0) },
+      uRingInWorld: { value: 0.0 },
+      uRingOutWorld: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -305,6 +313,11 @@ export function createEarthLikeMaterial(opts: {
       uniform vec3 uOccPos[4];
       uniform float uOccRad[4];
       uniform vec3 uEclipseTint;
+      uniform float uHasRingShadow;
+      uniform vec3 uPlanetCenter;
+      uniform vec3 uRingNormal;
+      uniform float uRingInWorld;
+      uniform float uRingOutWorld;
       varying vec2 vUv;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
@@ -348,7 +361,27 @@ export function createEarthLikeMaterial(opts: {
         vec3 bumpN = normalize(N - vec3(dLumX, dLumY, 0.0) * (1.0 - step(0.1, uHasRough) * 0.45) * 1.4);
 
         float ndotl = dot(bumpN, L);
-        float diff = smoothstep(-0.06, 0.92, ndotl) * 1.2 * cloudShadow * eclipseLight;
+        // Analytical ring-on-planet shadow casting (dark ring bands across Saturn, Uranus, Haumea, Quaoar, Chariklo!)
+        float ringShadow = 1.0;
+        if (uHasRingShadow > 0.5 && ndotl > 0.0) {
+          vec3 rn = normalize(uRingNormal);
+          float denom = dot(L, rn);
+          if (abs(denom) > 0.01) {
+            float tHit = dot(uPlanetCenter - vWorldPos, rn) / denom;
+            if (tHit > 0.0) {
+              vec3 hitP = vWorldPos + L * tHit;
+              float rHit = length(hitP - uPlanetCenter);
+              if (rHit > uRingInWorld && rHit < uRingOutWorld) {
+                float uRing = (rHit - uRingInWorld) / max(uRingOutWorld - uRingInWorld, 1e-4);
+                // Cassini-style transparency gap + banded shadow depth
+                float cassini = smoothstep(0.56, 0.60, uRing) * (1.0 - smoothstep(0.64, 0.68, uRing));
+                float band = 0.42 + 0.35 * sin(uRing * 48.0) * sin(uRing * 13.0);
+                ringShadow = mix(1.0 - band * 0.62, 0.92, cassini);
+              }
+            }
+          }
+        }
+        float diff = smoothstep(-0.06, 0.92, ndotl) * 1.2 * cloudShadow * eclipseLight * ringShadow;
 
         float rough = uHasRough > 0.5 ? texture2D(uRoughMap, vUv).r : 0.92;
         float specPow = mix(64.0, 5.0, rough);
@@ -471,10 +504,10 @@ export function createGalaxyPointsMaterial(baseSize = 2.6, additive = true): THR
         vec3 p = position;
         if (uDiffRot > 0.0) {
           // Real differential flat rotation curve: ω(r) = v0 / sqrt(r^2 + r_core^2)
-          // Gentle cyclic phase clamp prevents artificial over-winding into concentric rings over long sessions!
+          // Exact 2π modulo keeps float32 sin/cos precision crisp with zero visual jump!
           float r = length(p.xz);
           float omega = uDiffRot / sqrt(r * r + uCoreRadius * uCoreRadius);
-          float ang = omega * mod(uTime, 120.0);
+          float ang = mod(omega * uTime, 6.283185307);
           float c = cos(ang);
           float s = sin(ang);
           p = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
@@ -528,7 +561,7 @@ export function createNebulaPointsMaterial(tex: THREE.Texture): THREE.ShaderMate
         if (uDiffRot > 0.0) {
           float r = length(p.xz);
           float omega = uDiffRot / sqrt(r * r + uCoreRadius * uCoreRadius);
-          float ang = omega * mod(uTime, 120.0);
+          float ang = mod(omega * uTime, 6.283185307);
           float c = cos(ang);
           float s = sin(ang);
           p = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
