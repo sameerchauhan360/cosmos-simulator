@@ -94,6 +94,7 @@ function main(): void {
   const chkTrails = document.getElementById('chk-trails') as HTMLInputElement;
   const chkLabels = document.getElementById('chk-labels') as HTMLInputElement;
   const chkConstellations = document.getElementById('chk-constellations') as HTMLInputElement;
+  const chkCosmicDrift = document.getElementById('chk-cosmic-drift') as HTMLInputElement;
   const chkGrid = document.getElementById('chk-grid') as HTMLInputElement;
   const chkHz = document.getElementById('chk-hz') as HTMLInputElement;
   const chkVel = document.getElementById('chk-vel') as HTMLInputElement;
@@ -271,6 +272,13 @@ function main(): void {
   chkTrails.addEventListener('change', () => { renderer.overlays.showTrails = chkTrails.checked; });
   chkLabels.addEventListener('change', () => { renderer.overlays.showLabels = chkLabels.checked; });
   chkConstellations.addEventListener('change', () => { renderer.overlays.showConstellations = chkConstellations.checked; });
+  chkCosmicDrift.addEventListener('change', () => {
+    cosmos.setCosmicDrift(chkCosmicDrift.checked);
+    renderer.clearHelicalTrails();
+    if (!chkCosmicDrift.checked) {
+      flight.flyTo(cosmos, { kind: 'region', regionId: 'solar_system' });
+    }
+  });
   chkGrid.addEventListener('change', () => { renderer.overlays.showGravityGrid = chkGrid.checked; });
   chkHz.addEventListener('change', () => { renderer.overlays.showHabitableZone = chkHz.checked; });
   chkVel.addEventListener('change', () => { renderer.overlays.showVelocityVectors = chkVel.checked; });
@@ -745,6 +753,12 @@ function main(): void {
 
     // Step ALL regions & galaxies simultaneously in one continuous universe!
     cosmos.step(dt);
+    // Keep free-flight camera riding seamlessly alongside the drifting Solar System during Cosmic Drift
+    if (cosmos.cosmicDriftEnabled) {
+      flight.pos.x += cosmos.lastActiveDriftDelta.x;
+      flight.pos.y += cosmos.lastActiveDriftDelta.y;
+      flight.pos.z += cosmos.lastActiveDriftDelta.z;
+    }
     flight.update(dt, cosmos);
 
     // Sync floating-origin renderer with double-precision flight camera

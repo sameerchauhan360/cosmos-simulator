@@ -4,7 +4,7 @@ import { computeMainSequenceProps } from '../engine/stellarPhysics.ts';
 import type { Body, ScalePresetId } from '../engine/types.ts';
 import { ASTRO, SI, getG, schwarzschildRadiusSim } from '../engine/units.ts';
 import { PRESETS } from '../presets/presets.ts';
-import { REAL_SKY_CATALOG, skyToCosmosXYZ } from './skyCoords.ts';
+import { getGalacticSkyBasisEcliptic, REAL_SKY_CATALOG, skyToCosmosXYZ } from './skyCoords.ts';
 
 function realPos(id: string, fallback: Vec3D): Vec3D {
   const entry = REAL_SKY_CATALOG[id];
@@ -169,24 +169,24 @@ export interface ExoticStructure {
   id: string;
   name: string;
   kind:
-    | 'quasar'
-    | 'gw_merger'
-    | 'kilonova'
-    | 'tde'
-    | 'proto_disk'
-    | 'dark_nebula'
-    | 'einstein_cluster'
-    | 'rogue_planet'
-    | 'brown_dwarf'
-    | 'fermi_bubbles'
-    | 'sgr_dwarf'
-    | 'wr_pinwheel'
-    | 'magnetar'
-    | 'double_pulsar'
-    | 'frb'
-    | 'microquasar'
-    | 'debris_disk'
-    | 'bootes_void';
+  | 'quasar'
+  | 'gw_merger'
+  | 'kilonova'
+  | 'tde'
+  | 'proto_disk'
+  | 'dark_nebula'
+  | 'einstein_cluster'
+  | 'rogue_planet'
+  | 'brown_dwarf'
+  | 'fermi_bubbles'
+  | 'sgr_dwarf'
+  | 'wr_pinwheel'
+  | 'magnetar'
+  | 'double_pulsar'
+  | 'frb'
+  | 'microquasar'
+  | 'debris_disk'
+  | 'bootes_void';
   subtitle: string;
   origin: Vec3D;
   radius: number;
@@ -210,6 +210,13 @@ export class CosmosEngine {
   public cosmicEpochT = 0.5;
   public cosmologyScale = 1.0;
   public cmbOpacityOverride = 0.0;
+
+  /** Optional visual preview: Solar System helical Galactic motion, star proper motion & galaxy drift */
+  public cosmicDriftEnabled = false;
+  public driftPhase = 0;
+  public lastActiveDriftDelta: Vec3D = { x: 0, y: 0, z: 0 };
+  private baseOrigins = new Map<string, Vec3D>();
+  private galBasis = getGalacticSkyBasisEcliptic();
 
   constructor() {
     this.buildUnifiedCosmos();
@@ -785,23 +792,89 @@ export class CosmosEngine {
       },
     ];
 
-    // Snap ALL regions, nebulae, clusters, galaxies, and exotic wonders to TRUE J2000 Galactic sky directions!
+    // Snap ALL regions, nebulae, clusters, galaxies, and exotic wonders to TRUE Ecliptic J2000 sky directions!
     for (const r of this.regions) {
       if (r.id !== 'solar_system') r.origin = realPos(r.id, r.origin);
+      this.baseOrigins.set(`region:${r.id}`, { ...r.origin });
     }
-    for (const n of this.nebulae) n.origin = realPos(n.id, n.origin);
-    for (const c of this.clusters) c.origin = realPos(c.id, c.origin);
+    for (const n of this.nebulae) {
+      n.origin = realPos(n.id, n.origin);
+      this.baseOrigins.set(`nebula:${n.id}`, { ...n.origin });
+    }
+    for (const c of this.clusters) {
+      c.origin = realPos(c.id, c.origin);
+      this.baseOrigins.set(`cluster:${c.id}`, { ...c.origin });
+    }
     for (const g of this.galaxies) {
       if (g.id === 'milky_way_galaxy') {
         g.origin = realPos('sgr_a', g.origin);
       } else {
         g.origin = realPos(g.id, g.origin);
       }
+      this.baseOrigins.set(`galaxy:${g.id}`, { ...g.origin });
     }
-    for (const ex of this.exotics) ex.origin = realPos(ex.id, ex.origin);
+    for (const ex of this.exotics) {
+      ex.origin = realPos(ex.id, ex.origin);
+      this.baseOrigins.set(`exotic:${ex.id}`, { ...ex.origin });
+    }
 
     // Initialize Solar System planets to TODAY'S real NASA/JPL J2000 ephemeris positions!
     this.setSolarSystemDate(new Date());
+  }
+
+  /** Toggle helical Galactic orbit & cosmic drift preview mode (snaps back to exact J2000 when turned OFF) */
+  public setCosmicDrift(enabled: boolean): void {
+    this.cosmicDriftEnabled = enabled;
+    this.lastActiveDriftDelta = { x: 0, y: 0, z: 0 };
+    if (!enabled) {
+      this.driftPhase = 0;
+      for (const r of this.regions) {
+        const b = this.baseOrigins.get(`region:${r.id}`);
+        if (b) r.origin = { ...b };
+      }
+      for (const n of this.nebulae) {
+        const b = this.baseOrigins.get(`nebula:${n.id}`);
+        if (b) n.origin = { ...b };
+      }
+      for (const c of this.clusters) {
+        const b = this.baseOrigins.get(`cluster:${c.id}`);
+        if (b) c.origin = { ...b };
+      }
+      for (const g of this.galaxies) {
+        const b = this.baseOrigins.get(`galaxy:${g.id}`);
+        if (b) g.origin = { ...b };
+      }
+      for (const ex of this.exotics) {
+        const b = this.baseOrigins.get(`exotic:${ex.id}`);
+        if (b) ex.origin = { ...b };
+      }
+    }
+  }
+
+  /** Rotate a Galactic-local position around Sgr A* by angle θ plus vertical bobbing along North Galactic Pole */
+  private orbitGalacticPoint(base: Vec3D, center: Vec3D, angle: number, verticalBob: number): Vec3D {
+    const dx = base.x - center.x;
+    const dy = base.y - center.y;
+    const dz = base.z - center.z;
+    const r = this.galBasis.right;
+    const u = this.galBasis.up;
+    const f = this.galBasis.forward;
+
+    const lr = dx * r.x + dy * r.y + dz * r.z;
+    const lu = dx * u.x + dy * u.y + dz * u.z;
+    const lf = dx * f.x + dy * f.y + dz * f.z;
+
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle);
+    const nr = lr * ca - lf * sa;
+    const nf = lr * sa + lf * ca;
+    const nu = lu + verticalBob;
+
+    return {
+      x: center.x + nr * r.x + nu * u.x + nf * f.x,
+      y: center.y + nr * r.y + nu * u.y + nf * f.y,
+      z: center.z + nr * r.z + nu * u.z + nf * f.z,
+    };
   }
 
   /** Set Solar System planet positions & velocities to exact JPL J2000 ephemeris for any UTC Date */
@@ -905,7 +978,10 @@ export class CosmosEngine {
   }
 
   public step(dtReal: number): void {
-    if (this.globalPaused) return;
+    if (this.globalPaused) {
+      this.lastActiveDriftDelta = { x: 0, y: 0, z: 0 };
+      return;
+    }
     for (const region of this.regions) {
       const w = region.world;
       const baseDt = (w as SimulationWorld & { baseDt?: number }).baseDt ?? w.config.dt;
@@ -919,6 +995,75 @@ export class CosmosEngine {
     for (const g of this.galaxies) {
       g.phase += g.spinSpeed * dtReal * this.globalSpeedMult * this.globalTimeDir;
     }
+
+    if (this.cosmicDriftEnabled) {
+      const activeReg = this.getActiveRegion();
+      const prevAx = activeReg.origin.x;
+      const prevAy = activeReg.origin.y;
+      const prevAz = activeReg.origin.z;
+
+      const sgrBase = this.baseOrigins.get('region:sgr_a') ?? { x: 0, y: 0, z: 2900 };
+      const driftRate = Math.min(2.5, Math.max(0.25, Math.pow(this.globalSpeedMult, 0.25)));
+      this.driftPhase += dtReal * 0.018 * driftRate * this.globalTimeDir;
+      const p = this.driftPhase;
+
+      for (const r of this.regions) {
+        if (r.id === 'sgr_a') continue;
+        const base = this.baseOrigins.get(`region:${r.id}`);
+        if (!base) continue;
+        const dGal = Math.hypot(base.x - sgrBase.x, base.y - sgrBase.y, base.z - sgrBase.z);
+        const omega = r.id === 'solar_system' ? 1.0 : Math.min(1.6, Math.max(0.35, 2900 / Math.max(dGal, 400)));
+        const bob = r.id === 'solar_system' ? Math.sin(p * 6.5) * 18 : Math.sin(p * 4.2 + dGal * 0.01) * 12;
+        r.origin = this.orbitGalacticPoint(base, sgrBase, p * omega, bob);
+      }
+
+      for (const n of this.nebulae) {
+        const base = this.baseOrigins.get(`nebula:${n.id}`);
+        if (!base) continue;
+        const dGal = Math.hypot(base.x - sgrBase.x, base.y - sgrBase.y, base.z - sgrBase.z);
+        const omega = Math.min(1.4, Math.max(0.25, 2900 / Math.max(dGal, 500)));
+        n.origin = this.orbitGalacticPoint(base, sgrBase, p * omega, 0);
+      }
+
+      for (const c of this.clusters) {
+        const base = this.baseOrigins.get(`cluster:${c.id}`);
+        if (!base) continue;
+        c.origin = this.orbitGalacticPoint(base, sgrBase, p * 0.45, Math.sin(p * 3.0) * 20);
+      }
+
+      for (const g of this.galaxies) {
+        const base = this.baseOrigins.get(`galaxy:${g.id}`);
+        if (!base || g.id === 'milky_way_galaxy') continue;
+        if (g.id === 'andromeda_m31' || g.id === 'm32_dwarf') {
+          const approach = 1 - Math.min(0.45, Math.abs(p) * 0.08);
+          g.origin = {
+            x: sgrBase.x + (base.x - sgrBase.x) * approach,
+            y: sgrBase.y + (base.y - sgrBase.y) * approach,
+            z: sgrBase.z + (base.z - sgrBase.z) * approach,
+          };
+        } else {
+          const dist = Math.hypot(base.x - sgrBase.x, base.y - sgrBase.y, base.z - sgrBase.z);
+          if (dist > 9000) {
+            const hubble = 1 + Math.min(0.4, Math.abs(p) * 0.04);
+            g.origin = {
+              x: sgrBase.x + (base.x - sgrBase.x) * hubble,
+              y: sgrBase.y + (base.y - sgrBase.y) * hubble,
+              z: sgrBase.z + (base.z - sgrBase.z) * hubble,
+            };
+          } else {
+            g.origin = this.orbitGalacticPoint(base, sgrBase, p * 0.25, 0);
+          }
+        }
+      }
+
+      this.lastActiveDriftDelta = {
+        x: activeReg.origin.x - prevAx,
+        y: activeReg.origin.y - prevAy,
+        z: activeReg.origin.z - prevAz,
+      };
+    } else {
+      this.lastActiveDriftDelta = { x: 0, y: 0, z: 0 };
+    }
   }
 
   public resetAll(): void {
@@ -928,5 +1073,8 @@ export class CosmosEngine {
     this.globalPaused = false;
     this.globalTimeDir = 1;
     this.globalSpeedMult = 1.0;
+    this.cosmicDriftEnabled = false;
+    this.driftPhase = 0;
+    this.lastActiveDriftDelta = { x: 0, y: 0, z: 0 };
   }
 }

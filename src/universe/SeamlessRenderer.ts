@@ -220,6 +220,8 @@ export class SeamlessRenderer {
   private constellationLines: THREE.LineSegments | null = null;
   private cygnusStream: THREE.Line | null = null;
   private jwstMarker: THREE.Sprite | null = null;
+  private helicalGroup: THREE.Group;
+  private helicalTrails = new Map<string, { points: Vec3D[]; line: THREE.Line; color: THREE.Color }>();
   private warpPass: ShaderPass;
   private cometTails = new Map<string, { group: THREE.Group; ionMesh: THREE.Mesh; dustMesh: THREE.Mesh }>();
   private moonOrbits: Array<{ spec: MoonEpochSpec; hostMesh: THREE.Group; mesh: THREE.Group; moonScale: number }> = [];
@@ -339,6 +341,9 @@ export class SeamlessRenderer {
 
     this.cosmicWebGroup = this.buildCosmicWeb();
     this.scene.add(this.cosmicWebGroup);
+
+    this.helicalGroup = new THREE.Group();
+    this.scene.add(this.helicalGroup);
 
     this.buildGravityGrid();
 
@@ -603,7 +608,17 @@ export class SeamlessRenderer {
     this.scene.add(this.kuiperOortGroup);
   }
 
+  /** Clear world-space helical corkscrew trails (used when toggling Cosmic Drift off/reset) */
+  public clearHelicalTrails(): void {
+    for (const ht of this.helicalTrails.values()) {
+      ht.line.geometry.dispose();
+      this.helicalGroup.remove(ht.line);
+    }
+    this.helicalTrails.clear();
+  }
+
   public clearCosmos(): void {
+    this.clearHelicalTrails();
     for (const rv of this.regionVisuals.values()) { this.scene.remove(rv.root); rv.labelBtn.remove(); }
     this.regionVisuals.clear();
     for (const nv of this.nebulaVisuals.values()) { this.scene.remove(nv.root); nv.labelBtn.remove(); }
@@ -1861,20 +1876,25 @@ export class SeamlessRenderer {
 
     this.cosmicWebGroup.position.set(-this.camPos.x, -this.camPos.y, -this.camPos.z);
 
-    const solarSim = cosmos.getRegion('solar_system')?.world.simTime ?? 0;
+    const solarReg = cosmos.getRegion('solar_system');
+    const solarSim = solarReg?.world.simTime ?? 0;
 
-    // Kuiper Belt & Spherical Oort Cloud around Solar System (0,0,0) with live slow Keplerian orbit!
-    if (this.kuiperOortGroup) {
-      this.kuiperOortGroup.position.set(-this.camPos.x, -this.camPos.y, -this.camPos.z);
+    // Kuiper Belt, Oort Cloud & spacecraft travel with the Solar System during Cosmic Drift!
+    if (this.kuiperOortGroup && solarReg) {
+      this.kuiperOortGroup.position.set(
+        solarReg.origin.x - this.camPos.x,
+        solarReg.origin.y - this.camPos.y,
+        solarReg.origin.z - this.camPos.z,
+      );
       if (this.kuiperPointsMat) {
         this.kuiperPointsMat.uniforms.uTime.value = solarSim * 0.45;
       }
       // Keep JWST pinned directly at Sun-Earth L2 (~1.01 AU anti-solar line!)
       if (this.jwstMarker) {
-        const solarW = cosmos.getRegion('solar_system')?.world;
-        const earth = solarW?.bodies.find((b) => b.id === 'earth');
-        const sun = solarW?.bodies.find((b) => b.id === 'sun');
-        if (earth && sun && solarW) {
+        const solarW = solarReg.world;
+        const earth = solarW.bodies.find((b) => b.id === 'earth');
+        const sun = solarW.bodies.find((b) => b.id === 'sun');
+        if (earth && sun) {
           const s = solarW.config.sceneScale;
           const dx = earth.x - sun.x, dy = earth.y - sun.y, dz = earth.z - sun.z;
           const d = Math.hypot(dx, dy, dz) || 1;
@@ -1882,6 +1902,58 @@ export class SeamlessRenderer {
           this.jwstMarker.position.set((earth.x + (dx / d) * l2) * s, (earth.y + (dy / d) * l2) * s, (earth.z + (dz / d) * l2) * s);
         }
       }
+    }
+
+    // World-space helical corkscrew trails behind the moving Sun & planets during Cosmic Drift!
+    if (cosmos.cosmicDriftEnabled && solarReg) {
+      this.helicalGroup.visible = true;
+      const trackIds = new Set(['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']);
+      const scale = solarReg.world.config.sceneScale;
+      const maxPts = 220;
+      for (const body of solarReg.world.bodies) {
+        if (!body.alive || !trackIds.has(body.id)) continue;
+        let ht = this.helicalTrails.get(body.id);
+        if (!ht) {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxPts * 3), 3));
+          geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(maxPts * 3), 3));
+          geo.setDrawRange(0, 0);
+          const mat = new THREE.LineBasicMaterial({
+            vertexColors: true, transparent: true,
+            opacity: body.id === 'sun' ? 0.85 : 0.58,
+            blending: THREE.AdditiveBlending, depthWrite: false,
+          });
+          const line = new THREE.Line(geo, mat);
+          line.frustumCulled = false;
+          this.helicalGroup.add(line);
+          ht = { points: [], line, color: new THREE.Color(body.id === 'sun' ? '#fde68a' : body.color) };
+          this.helicalTrails.set(body.id, ht);
+        }
+        const wx = solarReg.origin.x + body.x * scale;
+        const wy = solarReg.origin.y + body.y * scale;
+        const wz = solarReg.origin.z + body.z * scale;
+        if (!cosmos.globalPaused) {
+          const last = ht.points[ht.points.length - 1];
+          if (!last || Math.hypot(wx - last.x, wy - last.y, wz - last.z) > 0.35) {
+            ht.points.push({ x: wx, y: wy, z: wz });
+            if (ht.points.length > maxPts) ht.points.shift();
+          }
+        }
+        const pAttr = ht.line.geometry.attributes.position as THREE.BufferAttribute;
+        const cAttr = ht.line.geometry.attributes.color as THREE.BufferAttribute;
+        const cnt = ht.points.length;
+        for (let k = 0; k < cnt; k++) {
+          const pt = ht.points[k];
+          pAttr.setXYZ(k, pt.x - this.camPos.x, pt.y - this.camPos.y, pt.z - this.camPos.z);
+          const f = Math.pow((k + 1) / cnt, 1.5);
+          cAttr.setXYZ(k, ht.color.r * f, ht.color.g * f, ht.color.b * f);
+        }
+        pAttr.needsUpdate = true;
+        cAttr.needsUpdate = true;
+        ht.line.geometry.setDrawRange(0, cnt);
+      }
+    } else {
+      this.helicalGroup.visible = false;
     }
 
     // Cosmic Microwave Background (CMB) shell fades in beyond all galaxies or near recombination epoch!

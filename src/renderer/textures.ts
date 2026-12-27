@@ -109,17 +109,18 @@ export type PlanetTextureKind =
   | 'exo_ice';
 
 export interface PlanetTextureSet {
-  map: THREE.CanvasTexture;
-  bumpMap?: THREE.CanvasTexture;
-  roughnessMap?: THREE.CanvasTexture;
-  cloudsMap?: THREE.CanvasTexture;
-  nightMap?: THREE.CanvasTexture;
+  map: THREE.Texture;
+  bumpMap?: THREE.Texture;
+  roughnessMap?: THREE.Texture;
+  cloudsMap?: THREE.Texture;
+  nightMap?: THREE.Texture;
   atmosphereColor: string;
   atmosphereIntensity: number;
 }
 
 const textureCache = new Map<string, PlanetTextureSet>();
-const ringCache = new Map<string, THREE.CanvasTexture>();
+const ringCache = new Map<string, THREE.Texture>();
+const texLoader = typeof THREE !== 'undefined' ? new THREE.TextureLoader() : null;
 let glowSpriteCache: THREE.CanvasTexture | null = null;
 let flareSpriteCache: THREE.CanvasTexture | null = null;
 let dustSpriteCache: THREE.CanvasTexture | null = null;
@@ -197,6 +198,134 @@ export function getPlanetTextures(kind: PlanetTextureKind, baseHex = '#8899bb', 
   const key = `${kind}_${baseHex}_${seed}`;
   const cached = textureCache.get(key);
   if (cached) return cached;
+
+  // Real bundled 2K NASA / Solar System Scope equirectangular maps (loaded directly via TextureLoader
+  // so WebGL2 NEVER locks an immutable 512×256 procedural CanvasTexture and discards the 2K image!)
+  const realMapUrls: Partial<Record<PlanetTextureKind, string>> = {
+    earth: '/textures/earth.jpg',
+    mars: '/textures/mars.jpg',
+    venus: '/textures/venus.jpg',
+    mercury: '/textures/mercury.jpg',
+    moon: '/textures/moon.jpg',
+    jupiter: '/textures/jupiter.jpg',
+    saturn: '/textures/saturn.jpg',
+    uranus: '/textures/uranus.jpg',
+    neptune: '/textures/neptune.jpg',
+    pluto: '/textures/pluto.jpg',
+    ceres: '/textures/ceres.jpg',
+    io: '/textures/io.jpg',
+    europa: '/textures/europa.jpg',
+    ganymede: '/textures/ganymede.jpg',
+    callisto: '/textures/callisto.jpg',
+    titan: '/textures/titan.jpg',
+    enceladus: '/textures/enceladus.jpg',
+  };
+
+  const atmoDefaults: Partial<Record<PlanetTextureKind, { color: string; intensity: number }>> = {
+    earth: { color: '#58a8ff', intensity: 0.92 },
+    mars: { color: '#e59268', intensity: 0.34 },
+    venus: { color: '#f3d08a', intensity: 0.72 },
+    jupiter: { color: '#e6c59c', intensity: 0.28 },
+    saturn: { color: '#ebd4a2', intensity: 0.24 },
+    uranus: { color: '#7de2ea', intensity: 0.52 },
+    neptune: { color: '#3b82f6', intensity: 0.58 },
+    titan: { color: '#e59a3a', intensity: 0.78 },
+    pluto: { color: '#b8d4ee', intensity: 0.14 },
+  };
+
+  const realUrl = realMapUrls[kind];
+  if (realUrl && texLoader && typeof document !== 'undefined') {
+    const atmo = atmoDefaults[kind] ?? { color: '#000000', intensity: 0.0 };
+    let roughTex: THREE.CanvasTexture | undefined;
+    let cloudsTex: THREE.CanvasTexture | undefined;
+    let nightTex: THREE.Texture | undefined;
+
+    if (kind === 'earth') {
+      // Fixed 512x256 canvas updated in-place (WebGL2 immutable-storage safe!)
+      const rCanvas = document.createElement('canvas');
+      rCanvas.width = 512;
+      rCanvas.height = 256;
+      const rCtx = rCanvas.getContext('2d')!;
+      rCtx.fillStyle = '#c8c8c8';
+      rCtx.fillRect(0, 0, 512, 256);
+      roughTex = new THREE.CanvasTexture(rCanvas);
+      roughTex.colorSpace = THREE.NoColorSpace;
+      roughTex.needsUpdate = true;
+
+      // Fixed 1024x512 RGBA cloud canvas updated in-place from real earth_clouds.jpg!
+      const cCanvas = document.createElement('canvas');
+      cCanvas.width = 1024;
+      cCanvas.height = 512;
+      cloudsTex = new THREE.CanvasTexture(cCanvas);
+      cloudsTex.colorSpace = THREE.SRGBColorSpace;
+      cloudsTex.anisotropy = 8;
+      cloudsTex.needsUpdate = true;
+
+      const cImg = new Image();
+      cImg.crossOrigin = 'anonymous';
+      cImg.onload = () => {
+        const ctx = cCanvas.getContext('2d')!;
+        ctx.drawImage(cImg, 0, 0, 1024, 512);
+        const id = ctx.getImageData(0, 0, 1024, 512);
+        const d = id.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const lum = d[i];
+          d[i] = 250;
+          d[i + 1] = 252;
+          d[i + 2] = 255;
+          d[i + 3] = lum;
+        }
+        ctx.putImageData(id, 0, 0);
+        cloudsTex!.needsUpdate = true;
+      };
+      cImg.src = '/textures/earth_clouds.jpg';
+
+      nightTex = texLoader.load('/textures/earth_night.jpg', (nt) => {
+        nt.colorSpace = THREE.SRGBColorSpace;
+        nt.anisotropy = 8;
+        nt.needsUpdate = true;
+      });
+      nightTex.colorSpace = THREE.SRGBColorSpace;
+    }
+
+    const realTex = texLoader.load(realUrl, (loaded) => {
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      loaded.anisotropy = 8;
+      loaded.wrapS = THREE.RepeatWrapping;
+      loaded.needsUpdate = true;
+
+      // Derive pixel-accurate ocean specular roughness mask directly from loaded earth.jpg!
+      if (kind === 'earth' && roughTex && loaded.image) {
+        const rCanvas = roughTex.image as HTMLCanvasElement;
+        const ctx = rCanvas.getContext('2d')!;
+        ctx.drawImage(loaded.image as CanvasImageSource, 0, 0, 512, 256);
+        const id = ctx.getImageData(0, 0, 512, 256);
+        const d = id.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          const isWater = b > r * 1.18 && b > g * 0.96 && b > 35;
+          const rough = isWater ? 46 : 235;
+          d[i] = rough; d[i + 1] = rough; d[i + 2] = rough; d[i + 3] = 255;
+        }
+        ctx.putImageData(id, 0, 0);
+        roughTex.needsUpdate = true;
+      }
+    });
+    realTex.colorSpace = THREE.SRGBColorSpace;
+    realTex.anisotropy = 8;
+    realTex.wrapS = THREE.RepeatWrapping;
+
+    const realSet: PlanetTextureSet = {
+      map: realTex,
+      roughnessMap: roughTex,
+      cloudsMap: cloudsTex,
+      nightMap: nightTex,
+      atmosphereColor: atmo.color,
+      atmosphereIntensity: atmo.intensity,
+    };
+    textureCache.set(key, realSet);
+    return realSet;
+  }
 
   const isHero =
     kind === 'earth' || kind === 'jupiter' || kind === 'saturn' || kind === 'mars';
@@ -613,112 +742,25 @@ export function getPlanetTextures(kind: PlanetTextureKind, baseHex = '#8899bb', 
   }
 
   textureCache.set(key, result);
-
-  // Optional progressive upgrade: if real NASA/ESA maps are placed in public/textures/<kind>.jpg, swap seamlessly!
-  const realMapCandidates: Partial<Record<PlanetTextureKind, string>> = {
-    earth: '/textures/earth.jpg',
-    mars: '/textures/mars.jpg',
-    venus: '/textures/venus.jpg',
-    mercury: '/textures/mercury.jpg',
-    moon: '/textures/moon.jpg',
-    jupiter: '/textures/jupiter.jpg',
-    saturn: '/textures/saturn.jpg',
-    uranus: '/textures/uranus.jpg',
-    neptune: '/textures/neptune.jpg',
-    pluto: '/textures/pluto.jpg',
-    ceres: '/textures/ceres.jpg',
-    io: '/textures/io.jpg',
-    europa: '/textures/europa.jpg',
-    ganymede: '/textures/ganymede.jpg',
-    callisto: '/textures/callisto.jpg',
-    titan: '/textures/titan.jpg',
-    enceladus: '/textures/enceladus.jpg',
-  };
-  const realUrl = realMapCandidates[kind];
-  if (realUrl && typeof Image !== 'undefined') {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      result.map.image = img;
-      result.map.colorSpace = THREE.SRGBColorSpace;
-      result.map.needsUpdate = true;
-
-      // Derive pixel-accurate ocean specular roughness map directly from real Earth satellite image!
-      if (kind === 'earth' && result.roughnessMap) {
-        const cv = document.createElement('canvas');
-        cv.width = 512;
-        cv.height = 256;
-        const ctx = cv.getContext('2d')!;
-        ctx.drawImage(img, 0, 0, 512, 256);
-        const id = ctx.getImageData(0, 0, 512, 256);
-        const d = id.data;
-        for (let i = 0; i < d.length; i += 4) {
-          const r = d[i];
-          const g = d[i + 1];
-          const b = d[i + 2];
-          // Deep blue ocean pixels -> smooth specular (low value); land/ice/desert -> matte (high value)
-          const isWater = b > r * 1.18 && b > g * 0.96 && b > 35;
-          const rough = isWater ? 46 : 235;
-          d[i] = rough;
-          d[i + 1] = rough;
-          d[i + 2] = rough;
-          d[i + 3] = 255;
-        }
-        ctx.putImageData(id, 0, 0);
-        result.roughnessMap.image = cv;
-        result.roughnessMap.colorSpace = THREE.NoColorSpace;
-        result.roughnessMap.needsUpdate = true;
-      }
-    };
-    img.src = realUrl;
-  }
-
-  // Upgrade Earth's real cloud deck (convert white-on-black JPEG luminance -> crisp RGBA alpha)
-  if (kind === 'earth' && result.cloudsMap && typeof Image !== 'undefined') {
-    const cImg = new Image();
-    cImg.crossOrigin = 'anonymous';
-    cImg.onload = () => {
-      const cv = document.createElement('canvas');
-      cv.width = cImg.width;
-      cv.height = cImg.height;
-      const ctx = cv.getContext('2d')!;
-      ctx.drawImage(cImg, 0, 0);
-      const imgData = ctx.getImageData(0, 0, cv.width, cv.height);
-      const d = imgData.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const lum = d[i];
-        d[i] = 250;
-        d[i + 1] = 252;
-        d[i + 2] = 255;
-        d[i + 3] = lum;
-      }
-      ctx.putImageData(imgData, 0, 0);
-      result.cloudsMap!.image = cv;
-      result.cloudsMap!.colorSpace = THREE.SRGBColorSpace;
-      result.cloudsMap!.needsUpdate = true;
-    };
-    cImg.src = '/textures/earth_clouds.jpg';
-  }
-
-  // Upgrade Earth's real night-side city lights map
-  if (kind === 'earth' && result.nightMap && typeof Image !== 'undefined') {
-    const nImg = new Image();
-    nImg.crossOrigin = 'anonymous';
-    nImg.onload = () => {
-      result.nightMap!.image = nImg;
-      result.nightMap!.colorSpace = THREE.SRGBColorSpace;
-      result.nightMap!.needsUpdate = true;
-    };
-    nImg.src = '/textures/earth_night.jpg';
-  }
-
   return result;
 }
 
 /** Realistic radial planetary ring texture (Saturn Cassini + Encke gaps, delicate ice ringlets) */
-export function getPlanetaryRingTexture(variant: 'saturn' | 'uranus' | 'violet'): THREE.CanvasTexture {
+export function getPlanetaryRingTexture(variant: 'saturn' | 'uranus' | 'violet'): THREE.Texture {
   const cached = ringCache.get(variant);
   if (cached) return cached;
+
+  // Load real high-res Cassini Saturn ring PNG directly (avoids WebGL2 immutable CanvasTexture resize failure!)
+  if (variant === 'saturn' && texLoader && typeof document !== 'undefined') {
+    const realRing = texLoader.load('/textures/saturn_ring.png', (rt) => {
+      rt.colorSpace = THREE.SRGBColorSpace;
+      rt.anisotropy = 8;
+      rt.needsUpdate = true;
+    });
+    realRing.colorSpace = THREE.SRGBColorSpace;
+    ringCache.set(variant, realRing);
+    return realRing;
+  }
 
   const w = 1024;
   const h = 1;
@@ -780,18 +822,6 @@ export function getPlanetaryRingTexture(variant: 'saturn' | 'uranus' | 'violet')
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   ringCache.set(variant, tex);
-
-  if (variant === 'saturn' && typeof Image !== 'undefined') {
-    const rImg = new Image();
-    rImg.crossOrigin = 'anonymous';
-    rImg.onload = () => {
-      tex.image = rImg;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-    };
-    rImg.src = '/textures/saturn_ring.png';
-  }
-
   return tex;
 }
 
