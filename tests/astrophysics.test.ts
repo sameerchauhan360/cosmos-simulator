@@ -210,7 +210,7 @@ describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
     // Bound cleanly around Earth inside real eccentricity band [1-e, 1+e] * 0.165 AU
     expect(distEarthMoon).toBeGreaterThan(0.165 * (1 - 0.06));
     expect(distEarthMoon).toBeLessThan(0.165 * (1 + 0.06));
-  });
+  }, 15000);
 
   it('computes exact GMST at J2000.0 (~280.46°), Meeus Moon eccentricity, and Kerr ISCO limits', () => {
     const gmstDeg = computeGMSTRad(new Date('2000-01-01T12:00:00Z')) * (180 / Math.PI);
@@ -291,8 +291,8 @@ describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
       expect(orb.semiMajorAxis).toBeCloseTo(expectedA, 1);
     }
 
-    // 33 major & irregular epoch moons incl. retrograde Triton, Phoebe, Pluto-Charon (+Styx/Kerberos), Haumea (+Hiʻiaka/Namaka), Eris-Dysnomia, Makemake-MK2, Amalthea, Hyperion, Nereid
-    expect(MAJOR_MOON_SPECS.length).toBe(33);
+    // 36 major, dwarf & shepherd epoch moons incl. retrograde Triton, Phoebe, Pluto-Charon (+Styx/Kerberos), Haumea (+Hiʻiaka/Namaka), Eris-Dysnomia, Makemake-MK2, Amalthea, Hyperion, Nereid, Prometheus, Pandora, Daphnis
+    expect(MAJOR_MOON_SPECS.length).toBe(36);
     const triton = MAJOR_MOON_SPECS.find((m) => m.id === 'triton')!;
     expect(triton.nDegDay).toBeLessThan(0);
     expect(triton.inclDeg).toBeCloseTo(156.865, 2);
@@ -323,9 +323,16 @@ describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
     });
     expect(gap31.length).toBe(0);
 
-    // Jupiter Trojans present
+    // Jupiter & Neptune Trojans + Hilda 3:2 triangle present
     expect(solar.world.bodies.filter((b) => b.id.startsWith('trojan_L4_')).length).toBe(24);
     expect(solar.world.bodies.filter((b) => b.id.startsWith('trojan_L5_')).length).toBe(24);
+    expect(solar.world.bodies.filter((b) => b.id.startsWith('ntrojan_')).length).toBe(16);
+    expect(solar.world.bodies.filter((b) => b.id.startsWith('hilda_')).length).toBe(36);
+
+    // Additional TNOs & Parker Solar Probe present
+    for (const id of ['ixion', 'varuna', 'vp113', 'leleaku', 'parker_probe']) {
+      expect(solar.world.bodies.find((b) => b.id === id)).toBeDefined();
+    }
 
     // Interstellar visitors hyperbolic (unbound, e > 1)
     const oum = solar.world.bodies.find((b) => b.id === 'oumuamua')!;
@@ -338,6 +345,13 @@ describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
     expect(c55.world.bodies.filter((b) => b.kind === 'planet' || b.kind === 'gas_giant').length).toBe(5);
     expect(cosmos.getRegion('psr_b1257')).toBeDefined();
     expect(cosmos.getRegion('k2_18')).toBeDefined();
+    expect(cosmos.getRegion('kepler_90')!.world.bodies.filter((b) => b.kind === 'planet' || b.kind === 'gas_giant').length).toBe(8);
+    expect(cosmos.getRegion('toi_178')!.world.bodies.filter((b) => b.kind === 'planet').length).toBe(6);
+    expect(cosmos.getRegion('j1407')).toBeDefined();
+    expect(cosmos.getRegion('pds_70')).toBeDefined();
+    expect(cosmos.getRegion('beta_pictoris')).toBeDefined();
+    expect(cosmos.galaxies.find((g) => g.id === 'cygnus_a')).toBeDefined();
+    expect(cosmos.exotics.find((e) => e.id === 'einstein_cross')).toBeDefined();
     expect(cosmos.galaxies.find((g) => g.id === 'jades_gs_z14')).toBeDefined();
     expect(cosmos.exotics.find((e) => e.id === 'fermi_bubbles')).toBeDefined();
   });

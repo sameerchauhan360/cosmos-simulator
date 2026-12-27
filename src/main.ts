@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SpaceAudioEngine } from './audio/SpaceAudioEngine.ts';
 import { analyticalPerihelionPrecessionRad } from './engine/integrator.ts';
-import { REAL_ROTATION_HOURS } from './engine/ephemeris.ts';
+import { computePlanetStateJ2000, JPL_J2000_PLANETS, REAL_ROTATION_HOURS } from './engine/ephemeris.ts';
 import { collapseStarToRemnant } from './engine/stellarPhysics.ts';
 import { computeOrbitalElements } from './engine/telemetry.ts';
 import type { Body, BodyKind, CollisionMode, IntegratorType } from './engine/types.ts';
@@ -19,6 +19,9 @@ import {
   schwarzschildRadiusMeters,
 } from './engine/units.ts';
 import { renderTelemetryChart } from './ui/telemetryChart.ts';
+import { renderHRDiagram } from './ui/hrDiagram.ts';
+import { renderBlackbodyChart } from './ui/blackbodyChart.ts';
+import { renderTransitChart } from './ui/transitChart.ts';
 import { CosmosEngine } from './universe/CosmosEngine.ts';
 import { evaluateCosmicEpoch } from './universe/cosmology.ts';
 import { FlightController } from './universe/FlightController.ts';
@@ -95,6 +98,14 @@ function main(): void {
   const chkLabels = document.getElementById('chk-labels') as HTMLInputElement;
   const chkConstellations = document.getElementById('chk-constellations') as HTMLInputElement;
   const chkCosmicDrift = document.getElementById('chk-cosmic-drift') as HTMLInputElement;
+  const chkLightDelay = document.getElementById('chk-light-delay') as HTMLInputElement;
+  const chkCelestialGrids = document.getElementById('chk-celestial-grids') as HTMLInputElement;
+  const chkMagnetospheres = document.getElementById('chk-magnetospheres') as HTMLInputElement;
+  const wavelengthSelect = document.getElementById('wavelength-select') as HTMLSelectElement;
+  const btnRealtime = document.getElementById('btn-realtime') as HTMLButtonElement;
+  const hrCanvas = document.getElementById('hr-canvas') as HTMLCanvasElement;
+  const bbCanvas = document.getElementById('bb-canvas') as HTMLCanvasElement;
+  const transitCanvas = document.getElementById('transit-canvas') as HTMLCanvasElement;
   const chkGrid = document.getElementById('chk-grid') as HTMLInputElement;
   const chkHz = document.getElementById('chk-hz') as HTMLInputElement;
   const chkVel = document.getElementById('chk-vel') as HTMLInputElement;
@@ -130,7 +141,9 @@ function main(): void {
 
   function populateAtlas(): void {
     atlasListEl.innerHTML = '';
+    let count = 0;
     const addEntry = (name: string, tag: string, target: SelectableTarget) => {
+      count++;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'atlas-item';
@@ -138,6 +151,10 @@ function main(): void {
       btn.addEventListener('click', () => handleSelect(target, true));
       atlasListEl.appendChild(btn);
     };
+    const heading = document.getElementById('atlas-heading');
+    queueMicrotask(() => {
+      if (heading) heading.textContent = `Known Universe Atlas (${count} Objects)`;
+    });
     for (const r of cosmos.regions) {
       addEntry(r.name, r.category.replace('_', ' '), { kind: 'region', regionId: r.id });
       if (r.id === 'solar_system') {
@@ -212,11 +229,21 @@ function main(): void {
   toggleRight.addEventListener('click', () => setDrawerOpen('right', false));
 
   btnPlay.addEventListener('click', () => {
+    if (realTimeNowMode) {
+      realTimeNowMode = false;
+      btnRealtime.setAttribute('aria-pressed', 'false');
+      btnRealtime.classList.remove('is-active');
+    }
     cosmos.globalPaused = !cosmos.globalPaused;
     btnPlay.textContent = cosmos.globalPaused ? '▶' : '⏸';
   });
 
   btnReverse.addEventListener('click', () => {
+    if (realTimeNowMode) {
+      realTimeNowMode = false;
+      btnRealtime.setAttribute('aria-pressed', 'false');
+      btnRealtime.classList.remove('is-active');
+    }
     cosmos.globalTimeDir = cosmos.globalTimeDir === 1 ? -1 : 1;
     btnReverse.textContent = cosmos.globalTimeDir === 1 ? '⇄' : '⟲';
   });
@@ -277,6 +304,35 @@ function main(): void {
     renderer.clearHelicalTrails();
     if (!chkCosmicDrift.checked) {
       flight.flyTo(cosmos, { kind: 'region', regionId: 'solar_system' });
+    }
+  });
+  chkLightDelay.addEventListener('change', () => { renderer.overlays.showLightDelay = chkLightDelay.checked; });
+  chkCelestialGrids.addEventListener('change', () => { renderer.overlays.showCelestialGrids = chkCelestialGrids.checked; });
+  chkMagnetospheres.addEventListener('change', () => { renderer.overlays.showMagnetospheres = chkMagnetospheres.checked; });
+  wavelengthSelect.addEventListener('change', () => {
+    renderer.overlays.wavelengthBand = wavelengthSelect.value as typeof renderer.overlays.wavelengthBand;
+  });
+
+  let realTimeNowMode = false;
+  let lastRealtimeSyncMs = 0;
+  btnRealtime.addEventListener('click', () => {
+    realTimeNowMode = !realTimeNowMode;
+    btnRealtime.setAttribute('aria-pressed', String(realTimeNowMode));
+    btnRealtime.classList.toggle('is-active', realTimeNowMode);
+    if (realTimeNowMode) {
+      cosmos.globalPaused = true;
+      btnPlay.textContent = '▶';
+      const now = new Date();
+      ephemerisDate.value = formatTodayInput(now);
+      cosmos.setSolarSystemDate(now);
+      const solar = cosmos.getRegion('solar_system');
+      if (solar) solar.world.simTime = 0;
+      lastRealtimeSyncMs = Date.now();
+      statusReadout.textContent = `LIVE UTC · ${now.toISOString().replace('T', ' ').slice(0, 19)} UTC (1s = 1s)`;
+    } else {
+      cosmos.globalPaused = false;
+      btnPlay.textContent = '⏸';
+      statusReadout.textContent = 'Left-Drag: 3D Orbit · Right-Drag: Free-Look 360° · Scroll: Warp · WASD + Q/E + Shift: Fly · Double-Click: Glide To';
     }
   });
   chkGrid.addEventListener('change', () => { renderer.overlays.showGravityGrid = chkGrid.checked; });
@@ -751,6 +807,31 @@ function main(): void {
     const dt = Math.min((now - lastFrame) / 1000, 0.05);
     lastFrame = now;
 
+    // In Real-Time (Now) mode, update Solar System smoothly from live UTC wall clock WITHOUT wiping trails!
+    if (realTimeNowMode) {
+      const wallNow = new Date();
+      const wallMs = wallNow.getTime();
+      const solar = cosmos.getRegion('solar_system');
+      if (solar) {
+        solar.world.simTime = (wallMs - cosmos.epochDateMs) / (365.25 * 86400000);
+        if (wallMs - lastRealtimeSyncMs >= 1000) {
+          const sun = solar.world.bodies.find((b) => b.id === 'sun');
+          const sunMass = sun?.mass ?? 1.0;
+          if (sun) {
+            for (const b of solar.world.bodies) {
+              const el = JPL_J2000_PLANETS[b.id];
+              if (!el || b.id === 'moon') continue;
+              const sv = computePlanetStateJ2000(el, wallNow, sunMass);
+              b.x = sun.x + sv.x; b.y = sun.y + sv.y; b.z = sun.z + sv.z;
+              b.vx = sun.vx + sv.vx; b.vy = sun.vy + sv.vy; b.vz = sun.vz + sv.vz;
+            }
+          }
+          simTimeEl.textContent = `LIVE ${wallNow.toISOString().slice(11, 19)} UTC`;
+          lastRealtimeSyncMs = wallMs;
+        }
+      }
+    }
+
     // Step ALL regions & galaxies simultaneously in one continuous universe!
     cosmos.step(dt);
     // Keep free-flight camera riding seamlessly alongside the drifting Solar System during Cosmic Drift
@@ -819,6 +900,14 @@ function main(): void {
         updateInspector();
         updateSystemTelemetry();
         renderTelemetryChart(chartCanvas, chartTitleEl, region.world);
+        const selTargetId = selected?.kind === 'body' ? selected.bodyId : undefined;
+        const selBody =
+          selTargetId && selected?.regionId
+            ? cosmos.getRegion(selected.regionId)?.world.bodies.find((b) => b.id === selTargetId)
+            : undefined;
+        renderHRDiagram(hrCanvas, cosmos, selBody?.id);
+        renderBlackbodyChart(bbCanvas, selBody?.temperatureK ?? 5772, selBody?.name ?? 'Sol (G2V)');
+        renderTransitChart(transitCanvas, region);
       }
     }
   }

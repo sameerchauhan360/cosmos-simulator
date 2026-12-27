@@ -259,6 +259,8 @@ export function createEarthLikeMaterial(opts: {
   atmoStrength: number;
   ringShine?: number;
   eclipseTint?: string;
+  isSaturn?: boolean;
+  isMars?: boolean;
 }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -283,13 +285,18 @@ export function createEarthLikeMaterial(opts: {
       uRingNormal: { value: new THREE.Vector3(0, 1, 0) },
       uRingInWorld: { value: 0.0 },
       uRingOutWorld: { value: 0.0 },
+      uIsSaturn: { value: opts.isSaturn ? 1.0 : 0.0 },
+      uIsMars: { value: opts.isMars ? 1.0 : 0.0 },
+      uMarsSeason: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
+      varying vec3 vLocalPos;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
       void main() {
         vUv = uv;
+        vLocalPos = normalize(position);
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
@@ -318,7 +325,11 @@ export function createEarthLikeMaterial(opts: {
       uniform vec3 uRingNormal;
       uniform float uRingInWorld;
       uniform float uRingOutWorld;
+      uniform float uIsSaturn;
+      uniform float uIsMars;
+      uniform float uMarsSeason;
       varying vec2 vUv;
+      varying vec3 vLocalPos;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
 
@@ -329,6 +340,22 @@ export function createEarthLikeMaterial(opts: {
         vec3 H = normalize(L + V);
 
         vec3 albedo = texture2D(uMap, vUv).rgb;
+        // Saturn's standing 6-sided north-polar hexagonal jet stream (~78°N)
+        if (uIsSaturn > 0.5 && vLocalPos.y > 0.88) {
+          float hexAngle = atan(vLocalPos.z, vLocalPos.x);
+          float rPole = length(vLocalPos.xz);
+          float hexEdge = 0.24 + 0.028 * cos(6.0 * hexAngle);
+          float hexBand = exp(-pow((rPole - hexEdge) * 26.0, 2.0));
+          float vortex = smoothstep(0.975, 0.996, vLocalPos.y);
+          albedo = mix(albedo, vec3(0.28, 0.44, 0.48), hexBand * 0.42 + vortex * 0.55);
+        }
+        // Mars seasonal CO2 / H2O polar-cap expansion & retreat driven by solar longitude L_s
+        if (uIsMars > 0.5) {
+          float nLat = 0.84 - uMarsSeason * 0.06;
+          float sLat = -0.82 - uMarsSeason * 0.06;
+          float frost = smoothstep(nLat, nLat + 0.07, vLocalPos.y) + smoothstep(-sLat, -sLat + 0.07, -vLocalPos.y);
+          albedo = mix(albedo, vec3(0.90, 0.88, 0.86), clamp(frost, 0.0, 1.0) * 0.72);
+        }
         float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
 
         // Real-time cloud shadow projection onto Earth's oceans & continents!

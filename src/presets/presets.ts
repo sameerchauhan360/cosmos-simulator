@@ -418,11 +418,52 @@ export const PRESETS: PresetDefinition[] = [
         isTestParticle: true,
       });
 
+      const ixion = createOrbitingBody({
+        id: 'ixion', name: '28978 Ixion', kind: 'dwarf_planet', parent: sun,
+        description: 'Plutino Kuiper dwarf planet candidate (39.6 AU, 2:3 resonance with Neptune).',
+        massMsun: 2.0e-10, semiMajorAu: 39.649, eccentricity: 0.2412,
+        inclinationDeg: 19.60, phaseRad: 1.3,
+        physicalRadius: 354e3 / SI.AU_M, visualRadius: 0.13, color: '#c4a490', units,
+      });
+
+      const varuna = createOrbitingBody({
+        id: 'varuna', name: '20000 Varuna', kind: 'dwarf_planet', parent: sun,
+        description: 'Fast-spinning cubewano (6.34 hr period, ~42.9 AU).',
+        massMsun: 1.8e-10, semiMajorAu: 42.905, eccentricity: 0.0562,
+        inclinationDeg: 17.21, phaseRad: 3.7,
+        physicalRadius: 334e3 / SI.AU_M, visualRadius: 0.13, color: '#bfa693', units,
+      });
+
+      const vp113 = createOrbitingBody({
+        id: 'vp113', name: '2012 VP113 (Biden)', kind: 'dwarf_planet', parent: sun,
+        description: 'Inner Oort Cloud sednoid (perihelion 80.5 AU, a ≈ 262 AU, e = 0.69).',
+        massMsun: 1.5e-10, semiMajorAu: 262.0, eccentricity: 0.6929,
+        inclinationDeg: 24.05, phaseRad: 2.2,
+        physicalRadius: 287e3 / SI.AU_M, visualRadius: 0.135, color: '#d48c7a', units,
+      });
+
+      const leleaku = createOrbitingBody({
+        id: 'leleaku', name: 'Leleākūhonua (2015 TG387)', kind: 'dwarf_planet', parent: sun,
+        description: 'Extreme Inner Oort Cloud TNO (65–2,115 AU, ~36,000 yr orbit).',
+        massMsun: 3e-11, semiMajorAu: 1090.0, eccentricity: 0.9403,
+        inclinationDeg: 11.67, phaseRad: 0.7,
+        physicalRadius: 150e3 / SI.AU_M, visualRadius: 0.125, color: '#b89488', units,
+      });
+
+      const parkerProbe = createOrbitingBody({
+        id: 'parker_probe', name: 'Parker Solar Probe', kind: 'comet', parent: sun,
+        description: 'Closest human spacecraft to the Sun (q ≈ 0.046 AU, e = 0.881).',
+        massMsun: 0, semiMajorAu: 0.388, eccentricity: 0.881,
+        inclinationDeg: 3.40, phaseRad: 1.0,
+        physicalRadius: 1e-8, visualRadius: 0.065, color: '#fde047', units,
+        isTestParticle: true,
+      });
+
       bodies.push(
         mercury, venus, earth, moon, mars, vesta, ceres, pallas,
         jupiter, saturn, chariklo, uranus, neptune,
-        pluto, orcus, haumea, quaoar, makemake, gonggong, eris, sedna,
-        halley, comet67p, haleBopp, oumuamua, borisov,
+        pluto, orcus, ixion, haumea, varuna, quaoar, makemake, gonggong, eris, vp113, sedna, leleaku,
+        halley, comet67p, haleBopp, oumuamua, borisov, parkerProbe,
       );
 
       // Main Asteroid Belt with REAL Kirkwood Gaps (3:1 @ 2.50 AU, 5:2 @ 2.82 AU, 7:3 @ 2.95 AU, 2:1 @ 3.27 AU!)
@@ -503,6 +544,30 @@ export const PRESETS: PresetDefinition[] = [
             physicalRadius: 1e-6,
             visualRadius: 0.08,
             color: '#93c5fd',
+            units,
+            isTestParticle: true,
+          }),
+        );
+      }
+
+      // Hilda Asteroids (3:2 resonance with Jupiter at ~3.97 AU forming the real 3-cornered triangle!)
+      for (let hi = 0; hi < 36; hi++) {
+        const corner = hi % 3;
+        const cornerAngle = jupPhase + (corner * 2 * Math.PI) / 3 + (rng() - 0.5) * 0.28;
+        bodies.push(
+          createOrbitingBody({
+            id: `hilda_${hi}`,
+            name: `Hilda #${hi + 1}`,
+            kind: 'asteroid',
+            parent: sun,
+            massMsun: 0,
+            semiMajorAu: 3.97 + (rng() - 0.5) * 0.16,
+            eccentricity: 0.07 + rng() * 0.15,
+            inclinationDeg: (rng() - 0.5) * 14,
+            phaseRad: cornerAngle,
+            physicalRadius: 1e-6,
+            visualRadius: 0.055,
+            color: '#b8a99a',
             units,
             isTestParticle: true,
           }),

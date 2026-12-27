@@ -91,6 +91,9 @@ function makeOrbiting(opts: {
   color: string;
   hasRings?: boolean;
   ringColor?: string;
+  ringInner?: number;
+  ringOuter?: number;
+  obliquity?: number;
 }): Body {
   const G = getG('au_yr_msun');
   const mu = G * (opts.parent.mass + opts.massMsun);
@@ -124,6 +127,9 @@ function makeOrbiting(opts: {
     color: opts.color,
     hasRings: opts.hasRings,
     ringColor: opts.ringColor,
+    ringInner: opts.ringInner,
+    ringOuter: opts.ringOuter,
+    obliquity: opts.obliquity,
     temperatureK: sp?.temperatureK,
     luminosityLsun: sp?.luminosityLsun,
     spectralClass: sp?.spectralClass,
@@ -186,7 +192,13 @@ export interface ExoticStructure {
   | 'frb'
   | 'microquasar'
   | 'debris_disk'
-  | 'bootes_void';
+  | 'bootes_void'
+  | 'einstein_cross'
+  | 'hh_jet'
+  | 'bok_globule'
+  | 'galaxy_group'
+  | 'shapley'
+  | 'radcliffe_wave';
   subtitle: string;
   origin: Vec3D;
   radius: number;
@@ -315,13 +327,25 @@ export class CosmosEngine {
     };
     const donor = makeOrbiting({
       id: 'hde_226868', name: 'HDE 226868 (O9.7Iab)', kind: 'star', parent: bh,
-      description: 'Blue supergiant (40 M☉) feeding stellar wind directly into Cygnus X-1’s accretion disk.',
+      description: 'Blue supergiant (40.6 M☉) feeding stellar wind directly into Cygnus X-1’s accretion disk.',
       massMsun: 40.6, a: 10.5, e: 0.02, incDeg: 14, phase: 1.4,
       physR: 20 * ASTRO.R_SUN_AU, visR: 1.15, color: '#8cc5ff',
     });
+    // O-type supergiant is ~5 Myr old (NOT 2 Gyr from makeOrbiting default, which would collapse it into a 2nd BH!)
+    donor.ageYr = 3.5e6;
+    // Center the binary pair at exact barycenter (zero net drift away from region origin!)
+    const totalM = bh.mass + donor.mass;
+    const cx = (bh.mass * bh.x + donor.mass * donor.x) / totalM;
+    const cy = (bh.mass * bh.y + donor.mass * donor.y) / totalM;
+    const cz = (bh.mass * bh.z + donor.mass * donor.z) / totalM;
+    const cvx = (bh.mass * bh.vx + donor.mass * donor.vx) / totalM;
+    const cvy = (bh.mass * bh.vy + donor.mass * donor.vy) / totalM;
+    const cvz = (bh.mass * bh.vz + donor.mass * donor.vz) / totalM;
+    bh.x -= cx; bh.y -= cy; bh.z -= cz; bh.vx -= cvx; bh.vy -= cvy; bh.vz -= cvz;
+    donor.x -= cx; donor.y -= cy; donor.z -= cz; donor.vx -= cvx; donor.vy -= cvy; donor.vz -= cvz;
     const world = new SimulationWorld();
     world.loadBodies([bh, donor], {
-      units: 'au_yr_msun', integrator: 'yoshida4', relativistic1PN: true, dt: 0.001, substeps: 4, sceneScale: 1.4, softening: 0.05, collisionMode: 'none',
+      units: 'au_yr_msun', integrator: 'yoshida4', relativistic1PN: true, dt: 0.001, substeps: 4, sceneScale: 1.4, softening: 0.05, collisionMode: 'none', stellarEvolutionEnabled: false,
     }, 'black_hole_lab');
     (world as SimulationWorld & { baseDt: number }).baseDt = 0.001;
     return {
@@ -454,6 +478,234 @@ export class CosmosEngine {
     };
   }
 
+  private buildKepler90(): StarSystemRegion {
+    const star = makeStarBody('k90_star', 'Kepler-90 (G0V)', 1.2, 0.56, 'Sun-like star hosting 8 known planets — the most compact 8-planet system known (2,840 ly).');
+    const specs: Array<[string, string, Body['kind'], number, number, number, number, string]> = [
+      ['k90_b', 'Kepler-90b', 'planet', 2.0, 0.85, 0.01, 0.14, '#b5a898'],
+      ['k90_c', 'Kepler-90c', 'planet', 2.2, 1.18, 0.02, 0.15, '#c2a68c'],
+      ['k90_i', 'Kepler-90i', 'planet', 2.5, 1.56, 0.03, 0.16, '#fb923c'],
+      ['k90_d', 'Kepler-90d', 'planet', 6.5, 2.22, 0.01, 0.21, '#60a5fa'],
+      ['k90_e', 'Kepler-90e', 'planet', 6.0, 2.86, 0.02, 0.20, '#38bdf8'],
+      ['k90_f', 'Kepler-90f', 'planet', 7.2, 3.55, 0.01, 0.22, '#93c5fd'],
+      ['k90_g', 'Kepler-90g', 'gas_giant', 15.0, 4.45, 0.04, 0.34, '#e5b887'],
+      ['k90_h', 'Kepler-90h', 'gas_giant', 203.0, 5.55, 0.02, 0.42, '#f5d08a'],
+    ];
+    const planets = specs.map(([id, name, kind, mE, a, e, visR, color], idx) =>
+      makeOrbiting({
+        id, name, kind, parent: star,
+        description: `Kepler-90 resonant system planet #${idx + 1} (scaled spacing within ~1.01 AU).`,
+        massMsun: mE * ASTRO.M_EARTH_MSUN, a, e, incDeg: (idx % 3 - 1) * 1.1, phase: idx * 0.85,
+        physR: ASTRO.R_EARTH_AU, visR, color,
+      }),
+    );
+    const world = new SimulationWorld();
+    world.loadBodies([star, ...planets], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.1, softening: 1e-4, collisionMode: 'disrupt' }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
+    return {
+      id: 'kepler_90', name: 'Kepler-90 (8-Planet System)', category: 'star_system',
+      subtitle: 'G0V Host · 8 Planets Packed Inside 1 AU (spacing visually scaled, 2,840 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 56, beaconColor: '#ffe4b5',
+      world, approachOffset: { x: -12, y: 8, z: 26 },
+    };
+  }
+
+  private buildTOI178(): StarSystemRegion {
+    const star = makeStarBody('t178_star', 'TOI-178 (K-dwarf)', 0.65, 0.48, 'K-dwarf with 5 outer planets locked in a real 18:9:6:4:3 Laplace resonant chain (205 ly).');
+    star.color = '#ffbe7b';
+    const aRef = 1.0;
+    const pRef = 1.9145;
+    const specs: Array<[string, string, number, number, string]> = [
+      ['t178_b', 'TOI-178b', 1.5, 1.9145, '#b8a99a'],
+      ['t178_c', 'TOI-178c', 4.8, 3.2385, '#94a3b8'],
+      ['t178_d', 'TOI-178d', 3.0, 6.5577, '#60a5fa'],
+      ['t178_e', 'TOI-178e', 3.9, 9.9619, '#38bdf8'],
+      ['t178_f', 'TOI-178f', 7.7, 15.2319, '#a78bfa'],
+      ['t178_g', 'TOI-178g', 3.9, 20.7095, '#93c5fd'],
+    ];
+    const planets = specs.map(([id, name, mE, pDays, color], i) =>
+      makeOrbiting({
+        id, name, kind: 'planet', parent: star,
+        description: `TOI-178 resonant planet (period ${pDays.toFixed(2)} d; part of 18:9:6:4:3 chain).`,
+        massMsun: mE * ASTRO.M_EARTH_MSUN,
+        a: aRef * Math.pow(pDays / pRef, 2 / 3),
+        e: 0.0, incDeg: (i % 2 === 0 ? 0.4 : -0.4), phase: i * 1.05,
+        physR: ASTRO.R_EARTH_AU, visR: 0.14 + Math.min(0.14, mE * 0.015), color,
+      }),
+    );
+    const world = new SimulationWorld();
+    world.loadBodies([star, ...planets], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.6, softening: 1e-4, collisionMode: 'disrupt' }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
+    return {
+      id: 'toi_178', name: 'TOI-178 (18:9:6:4:3 Chain)', category: 'star_system',
+      subtitle: 'K-Dwarf · 6 Planets in Exact Laplace Period Ratios (205 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 48, beaconColor: '#ffbe7b',
+      world, approachOffset: { x: -10, y: 7, z: 22 },
+    };
+  }
+
+  private buildJ1407(): StarSystemRegion {
+    const star = makeStarBody('j1407_star', 'V1400 Centauri (J1407)', 0.90, 0.56, 'Young K5 star orbited by the super-ringed substellar giant J1407b (434 ly).');
+    star.color = '#ffc987';
+    const giant = makeOrbiting({
+      id: 'j1407_b', name: 'J1407b (Super-Rings)', kind: 'gas_giant', parent: star,
+      description: 'Giant ring system ~200× wider than Saturn’s with dozens of exomoon-carved gaps.',
+      massMsun: 13.0 * ASTRO.M_JUPITER_MSUN, a: 4.5, e: 0.15, incDeg: 5, phase: 0.9,
+      physR: 15 * ASTRO.R_EARTH_AU, visR: 0.36, color: '#d4a373',
+      hasRings: true, ringColor: '#e6d5b8', ringInner: 1.75, ringOuter: 8.2, obliquity: 0.28,
+    });
+    const world = new SimulationWorld();
+    world.loadBodies([star, giant], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.4, softening: 1e-4, collisionMode: 'disrupt' }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
+    return {
+      id: 'j1407', name: 'J1407b (Super-Ring World)', category: 'star_system',
+      subtitle: 'Young K5 Star · 200× Saturn-Scale Ring System (visual ratio scaled, 434 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 48, beaconColor: '#e6d5b8',
+      world, approachOffset: { x: -10, y: 6, z: 22 },
+    };
+  }
+
+  private buildPDS70(): StarSystemRegion {
+    const star = makeStarBody('pds70_star', 'PDS 70 (T Tauri)', 0.76, 0.56, 'Young 5.4 Myr star with two actively accreting protoplanets inside a wide dust cavity (370 ly).');
+    star.color = '#ffaa66';
+    const b = makeOrbiting({
+      id: 'pds70_b', name: 'PDS 70b (Protoplanet)', kind: 'gas_giant', parent: star,
+      description: 'Accreting giant planet (~3 M_J, 22 AU real) carving the protoplanetary gap.',
+      massMsun: 3.0 * ASTRO.M_JUPITER_MSUN, a: 2.8, e: 0.17, incDeg: 2, phase: 0.8,
+      physR: 16 * ASTRO.R_EARTH_AU, visR: 0.30, color: '#fb923c',
+      hasRings: true, ringColor: '#fdba74', ringInner: 1.5, ringOuter: 2.9, obliquity: 0.12,
+    });
+    const c = makeOrbiting({
+      id: 'pds70_c', name: 'PDS 70c (Protoplanet + Disk)', kind: 'gas_giant', parent: star,
+      description: 'Second accreting protoplanet (~2 M_J, 34 AU real) hosting a confirmed circumplanetary disk.',
+      massMsun: 2.0 * ASTRO.M_JUPITER_MSUN, a: 4.3, e: 0.05, incDeg: 3, phase: 3.4,
+      physR: 14 * ASTRO.R_EARTH_AU, visR: 0.28, color: '#f59e0b',
+      hasRings: true, ringColor: '#fde68a', ringInner: 1.6, ringOuter: 3.2, obliquity: 0.18,
+    });
+    const world = new SimulationWorld();
+    world.loadBodies([star, b, c], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.4, softening: 1e-4, collisionMode: 'disrupt' }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
+    return {
+      id: 'pds_70', name: 'PDS 70 (Forming Planets)', category: 'star_system',
+      subtitle: '5.4 Myr T Tauri Star · Accreting Protoplanets b & c with Circumplanetary Disks (370 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 48, beaconColor: '#fdba74',
+      world, approachOffset: { x: -10, y: 7, z: 22 },
+    };
+  }
+
+  private buildBetaPictoris(): StarSystemRegion {
+    const star = makeStarBody('bpic_star', 'Beta Pictoris (A6V)', 1.75, 0.62, 'Young bright A6V star surrounded by an iconic edge-on dusty debris disk (63.4 ly).');
+    star.color = '#e0eeff';
+    const b = makeOrbiting({
+      id: 'bpic_b', name: 'Beta Pictoris b', kind: 'gas_giant', parent: star,
+      description: 'Directly imaged young super-Jupiter (~11 M_J, 9.9 AU, 23.6 yr orbit).',
+      massMsun: 11.0 * ASTRO.M_JUPITER_MSUN, a: 4.0, e: 0.1, incDeg: 1.5, phase: 2.1,
+      physR: 16 * ASTRO.R_EARTH_AU, visR: 0.34, color: '#93c5fd',
+    });
+    const world = new SimulationWorld();
+    world.loadBodies([star, b], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 4, sceneScale: 3.4, softening: 1e-4, collisionMode: 'disrupt' }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
+    return {
+      id: 'beta_pictoris', name: 'Beta Pictoris (Debris Disk)', category: 'star_system',
+      subtitle: 'A6V Star · Edge-On Debris Disk & Directly Imaged Giant b (63.4 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 50, beaconColor: '#cbd5e1',
+      world, approachOffset: { x: -10, y: 4, z: 24 },
+    };
+  }
+
+  private buildKepler1520(): StarSystemRegion {
+    const world = new SimulationWorld();
+    const star = makeStarBody('k1520_s', 'Kepler-1520 (K-Dwarf)', 0.76, 0.9, 'K-dwarf host of disintegrating ultra-short-period rocky world Kepler-1520b (2,100 ly).');
+    star.color = '#ffbb77';
+    const b = makeOrbiting({
+      id: 'k1520_b', name: 'Kepler-1520b (Disintegrating)', kind: 'planet',
+      description: 'Ultra-short-period (15.7 hr) rocky world evaporating into a dusty comet-like tail.',
+      parent: star, massMsun: 3e-6, a: 0.013 * 40, e: 0.0, incDeg: 2.0, phase: 0.9,
+      physR: 0.002, visR: 0.30, color: '#ff8a4c',
+    });
+    world.loadBodies([star, b], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.0005, substeps: 4, sceneScale: 8.5, softening: 1e-4, collisionMode: 'disrupt' }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.0005;
+    return {
+      id: 'kepler_1520', name: 'Kepler-1520 (Disintegrating World)', category: 'star_system',
+      subtitle: 'K-Dwarf · Evaporating Rocky Planet with Dust Tail (2,100 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 22, beaconColor: '#ff9d5c',
+      world, approachOffset: { x: -6, y: 3, z: 14 },
+    };
+  }
+
+  private buildLHS1140(): StarSystemRegion {
+    const world = new SimulationWorld();
+    const star = makeStarBody('lhs1140_s', 'LHS 1140 (M4.5V)', 0.18, 0.72, 'Quiet M4.5V red dwarf hosting temperate water-world candidate LHS 1140b (48.8 ly).');
+    star.color = '#ff7d52';
+    const b = makeOrbiting({
+      id: 'lhs1140_b', name: 'LHS 1140b (Water World)', kind: 'planet',
+      description: 'Nearby temperate super-Earth / ocean-world candidate in the habitable zone (48.8 ly).',
+      parent: star, massMsun: 1.68e-5, a: 0.095 * 14, e: 0.02, incDeg: 0.8, phase: 1.2,
+      physR: 0.006, visR: 0.42, color: '#4f9be8',
+    });
+    world.loadBodies([star, b], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.001, substeps: 4, sceneScale: 7.0, softening: 1e-4, collisionMode: 'disrupt' }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.001;
+    return {
+      id: 'lhs_1140', name: 'LHS 1140 (Ocean World HZ)', category: 'star_system',
+      subtitle: 'M4.5V Red Dwarf · Temperate Water-World Candidate (48.8 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 26, beaconColor: '#60a5fa',
+      world, approachOffset: { x: -8, y: 4, z: 18 },
+    };
+  }
+
+  private buildHD209458(): StarSystemRegion {
+    const world = new SimulationWorld();
+    const star = makeStarBody('hd209458_s', 'HD 209458 (G0V)', 1.15, 1.15, 'G0V star hosting puffed hot Jupiter HD 209458b (Osiris) with escaping hydrogen exosphere (159 ly).');
+    star.color = '#fff4dc';
+    const b = makeOrbiting({
+      id: 'hd209458_b', name: 'HD 209458b (Osiris)', kind: 'planet',
+      description: 'Classic puffed hot Jupiter losing its hydrogen exosphere into a faint escaping tail.',
+      parent: star, massMsun: 0.00066, a: 0.047 * 22, e: 0.0, incDeg: 3.0, phase: 0.4,
+      physR: 0.015, visR: 0.65, color: '#6ba8e5',
+    });
+    world.loadBodies([star, b], { units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.0008, substeps: 4, sceneScale: 6.5, softening: 1e-4, collisionMode: 'disrupt' }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.0008;
+    return {
+      id: 'hd_209458', name: 'HD 209458 (Hot Jupiter Osiris)', category: 'star_system',
+      subtitle: 'G0V Star · Escaping Hydrogen Exosphere Hot Jupiter (159 ly)',
+      origin: { x: 0, y: 0, z: 0 }, systemRadius: 28, beaconColor: '#7dd3fc',
+      world, approachOffset: { x: -8, y: 4, z: 18 },
+    };
+  }
+
+  private buildSingleStarRegion(opts: {
+    id: string;
+    bodyId: string;
+    name: string;
+    subtitle: string;
+    massMsun: number;
+    physR: number;
+    visR: number;
+    color: string;
+    ageYr?: number;
+    systemRadius?: number;
+    approachOffset?: Vec3D;
+    beaconColor?: string;
+  }): StarSystemRegion {
+    const world = new SimulationWorld();
+    const star = makeStarBody(opts.bodyId, opts.name, opts.massMsun, opts.visR, opts.subtitle);
+    star.physicalRadius = opts.physR * ASTRO.R_SUN_AU;
+    star.color = opts.color;
+    if (opts.ageYr !== undefined) star.ageYr = opts.ageYr;
+    world.loadBodies([star], {
+      units: 'au_yr_msun', integrator: 'yoshida4', dt: 0.002, substeps: 2,
+      sceneScale: 4.0, softening: 1e-4, collisionMode: 'disrupt',
+      stellarEvolutionEnabled: false,
+    }, 'solar_system');
+    (world as SimulationWorld & { baseDt: number }).baseDt = 0.002;
+    return {
+      id: opts.id, name: opts.name, category: 'star_system',
+      subtitle: opts.subtitle, origin: { x: 0, y: 0, z: 0 },
+      systemRadius: opts.systemRadius ?? 36,
+      beaconColor: opts.beaconColor ?? opts.color,
+      world, approachOffset: opts.approachOffset ?? { x: -8, y: 4, z: 22 },
+    };
+  }
+
   private buildUnifiedCosmos(): void {
     // 1. Live N-body Star Systems, Binaries, Supernova, Pulsars & Black Holes scattered in TRUE 3D (varying Y altitude!)
     this.regions = [
@@ -467,6 +719,44 @@ export class CosmosEngine {
       this.buildSirius(),
       this.buildCancri55(),
       this.buildK218(),
+      this.buildKepler90(),
+      this.buildTOI178(),
+      this.buildJ1407(),
+      this.buildPDS70(),
+      this.buildBetaPictoris(),
+      this.buildKepler1520(),
+      this.buildLHS1140(),
+      this.buildHD209458(),
+      this.buildSingleStarRegion({
+        id: 'vega', bodyId: 'vega_s', name: 'Vega (α Lyrae)',
+        subtitle: 'A0V Rapid Pole-On Oblate Rotator · ~19% Flattened (25.0 ly)',
+        massMsun: 2.135, physR: 2.36, visR: 1.55, color: '#cfe4ff',
+        ageYr: 4.55e8, systemRadius: 28, approachOffset: { x: -6, y: 4, z: 16 },
+      }),
+      this.buildSingleStarRegion({
+        id: 'delta_cephei', bodyId: 'delta_cephei_s', name: 'Delta Cephei (Cepheid)',
+        subtitle: 'F5Ib-G1Ib Pulsating Standard Candle · 5.37-Day Period (887 ly)',
+        massMsun: 4.5, physR: 44.5, visR: 2.1, color: '#ffe5a8',
+        ageYr: 1e8, systemRadius: 34, approachOffset: { x: -8, y: 4, z: 20 },
+      }),
+      this.buildSingleStarRegion({
+        id: 'vy_cma', bodyId: 'vy_cma_s', name: 'VY Canis Majoris',
+        subtitle: 'Extreme Red Hypergiant · ~1,420 R☉ & Dusty Mass-Loss Halo (3,900 ly)',
+        massMsun: 17, physR: 1420, visR: 4.6, color: '#ff5228',
+        ageYr: 8e6, systemRadius: 65, approachOffset: { x: -14, y: 7, z: 36 },
+      }),
+      this.buildSingleStarRegion({
+        id: 'stephenson_218', bodyId: 'stephenson_218_s', name: 'Stephenson 2-18',
+        subtitle: 'Largest Known Red Supergiant Candidate · ~2,150 R☉ (19,000 ly)',
+        massMsun: 25, physR: 2150, visR: 5.5, color: '#ff3b1f',
+        ageYr: 7e6, systemRadius: 78, approachOffset: { x: -16, y: 8, z: 42 },
+      }),
+      this.buildSingleStarRegion({
+        id: 'r136a1', bodyId: 'r136a1_s', name: 'R136a1 (WN5h Hyper-Massive)',
+        subtitle: 'Most Massive Known Star · ~200 M☉ in Tarantula Nebula, LMC (163,000 ly)',
+        massMsun: 200, physR: 42.7, visR: 2.8, color: '#99d6ff',
+        ageYr: 1.5e6, systemRadius: 48, approachOffset: { x: -10, y: 5, z: 26 },
+      }),
       this.buildPsrB1257(),
       this.buildFromPreset({
         id: 'trappist1', name: 'TRAPPIST-1', category: 'star_system',
@@ -557,6 +847,12 @@ export class CosmosEngine {
         subtitle: 'Iconic Hourglass Supernova Rings in LMC (168,000 ly)',
         origin: { x: 0, y: 0, z: 0 }, radius: 165,
         colors: ['#fb7185', '#fde68a', '#60a5fa'], starCount: 18,
+      },
+      {
+        id: 'ic_443', name: 'IC 443 (Jellyfish Nebula)', kind: 'veil',
+        subtitle: 'Asymmetric Shock-Heated Supernova Remnant (5,000 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 145,
+        colors: ['#fb923c', '#38bdf8', '#f43f5e'], starCount: 28,
       },
     ];
 
@@ -690,6 +986,34 @@ export class CosmosEngine {
         arms: 0, starCount: 2200, coreColor: '#ff7048', armColor: '#ef4444', knotColor: '#fbbf24',
         kind: 'jwst_highz', spinSpeed: 0.005, phase: 0,
       },
+      {
+        id: 'cygnus_a', name: 'Cygnus A (FR-II Radio Galaxy)',
+        subtitle: 'Iconic Double-Lobed Active Radio Galaxy (760 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 3600, tiltX: 0.45, tiltZ: -0.35,
+        arms: 0, starCount: 3800, coreColor: '#ffe4be', armColor: '#cbd5e1', knotColor: '#60a5fa',
+        kind: 'radio_galaxy', spinSpeed: 0.0012, phase: 0, hasRelativisticJet: true,
+      },
+      {
+        id: 'mice_gal', name: 'Mice Galaxies (NGC 4676)',
+        subtitle: 'Colliding Spiral Pair with Long Straight Tidal Tails (290 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 3400, tiltX: 0.30, tiltZ: 0.18,
+        arms: 2, starCount: 4200, coreColor: '#ffd79b', armColor: '#7cb5ff', knotColor: '#f472b6',
+        kind: 'antennae', spinSpeed: 0.0022, phase: 0.4,
+      },
+      {
+        id: 'ngc_1052_df2', name: 'NGC 1052-DF2 (Ultra-Diffuse)',
+        subtitle: 'Low Dark-Matter Candidate Ultra-Diffuse Galaxy (65 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 2200, tiltX: 0.2, tiltZ: 0.1,
+        arms: 0, starCount: 900, coreColor: '#cbd5e1', armColor: '#94a3b8', knotColor: '#64748b',
+        kind: 'elliptical', spinSpeed: 0.0008, phase: 0,
+      },
+      {
+        id: 'jwst_lrd', name: 'JWST Little Red Dot (AGN z ≈ 6)',
+        subtitle: 'Compact Enigmatic High-Redshift Ruby AGN/Starburst',
+        origin: { x: 0, y: 0, z: 0 }, radius: 950, tiltX: 0.08, tiltZ: 0.12,
+        arms: 0, starCount: 1600, coreColor: '#ff3b30', armColor: '#be123c', knotColor: '#fda4af',
+        kind: 'jwst_highz', spinSpeed: 0.004, phase: 0,
+      },
     ];
 
     // 5. Extreme Relativistic, Protoplanetary, Dark Nebula & Interstellar Exotic Wonders!
@@ -789,6 +1113,47 @@ export class CosmosEngine {
         id: 'bootes_void', name: 'Boötes Void (Great Nothing)', kind: 'bootes_void',
         subtitle: 'Colossal ~330 Mly Spherical Underdense Cosmic Void (700 Mly)',
         origin: { x: 0, y: 0, z: 0 }, radius: 1850, color: '#475569',
+      },
+      {
+        id: 'einstein_cross', name: 'Einstein Cross (Q2237+030)', kind: 'einstein_cross',
+        subtitle: 'Quadruply Lensed Quasar Around a Foreground Spiral Galaxy (8.0 Bly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 420, color: '#93c5fd',
+      },
+      {
+        id: 'wise_0855', name: 'WISE 0855 (Y-Dwarf)', kind: 'brown_dwarf',
+        subtitle: 'Coldest Known Brown Dwarf (~250 K Water-Cloud World, 7.4 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 3.4, color: '#3b4a6b',
+      },
+      {
+        id: 'hh_47', name: 'HH 47 (Herbig-Haro Jet)', kind: 'hh_jet',
+        subtitle: 'Bipolar Collimated Protostellar Shock Jets in Gum Nebula (1,470 ly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 95, color: '#fb923c',
+      },
+      {
+        id: 'bok_globule', name: 'B68-Style Bok Globule', kind: 'bok_globule',
+        subtitle: 'Compact Collapsing Dark Molecular Cloud with Ionized Rim',
+        origin: { x: 420, y: 120, z: -420 }, radius: 44, color: '#08090c',
+      },
+      {
+        id: 'radcliffe_wave', name: 'Radcliffe Wave', kind: 'radcliffe_wave',
+        subtitle: '9,000-ly Undulating Star-Forming Gas Filament in the Local Arm',
+        origin: { x: 520, y: 120, z: -120 }, radius: 950, color: '#f472b6',
+      },
+      {
+        id: 'stephans_q', name: "Stephan's Quintet", kind: 'galaxy_group',
+        subtitle: 'Compact Interacting Group of 5 Galaxies & Tidal Bridges (290 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 1450, color: '#fbbf24',
+      },
+      {
+        id: 'shapley', name: 'Shapley Supercluster (Attractor)', kind: 'shapley',
+        subtitle: 'Massive Galaxy Concentration Pulling the Local Group (650 Mly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 2200, color: '#fde68a',
+      },
+      {
+        id: 'oj_287', name: 'OJ 287 (Binary SMBH Blazar)', kind: 'quasar',
+        subtitle: '18B + 150M M☉ Binary Black Hole Blazar · 12-Yr Precessing Jet (5.0 Bly)',
+        origin: { x: 0, y: 0, z: 0 }, radius: 210, color: '#7dd3fc',
+        oneSidedJet: true,
       },
     ];
 
@@ -990,8 +1355,16 @@ export class CosmosEngine {
       w.config.paused = false;
       w.stepFrame();
     }
-    // Enforce true Earth-bound hierarchical Moon orbit after N-body step!
+    // Enforce true Earth-bound hierarchical Moon orbit & exact analytical Parker Solar Probe orbit after N-body step!
     this.syncMoonToEarth();
+    const solar = this.getRegion('solar_system');
+    const parker = solar?.world.bodies.find((b) => b.id === 'parker_probe');
+    const sun = solar?.world.bodies.find((b) => b.id === 'sun');
+    if (solar && parker && sun) {
+      const sv = computePlanetStateJ2000(JPL_J2000_PLANETS.parker_probe, new Date(this.epochDateMs + solar.world.simTime * 365.25 * 86400000), sun.mass);
+      parker.x = sun.x + sv.x; parker.y = sun.y + sv.y; parker.z = sun.z + sv.z;
+      parker.vx = sun.vx + sv.vx; parker.vy = sun.vy + sv.vy; parker.vz = sun.vz + sv.vz;
+    }
     for (const g of this.galaxies) {
       g.phase += g.spinSpeed * dtReal * this.globalSpeedMult * this.globalTimeDir;
     }
@@ -1053,6 +1426,25 @@ export class CosmosEngine {
           } else {
             g.origin = this.orbitGalacticPoint(base, sgrBase, p * 0.25, 0);
           }
+        }
+      }
+
+      for (const ex of this.exotics) {
+        const base = this.baseOrigins.get(`exotic:${ex.id}`);
+        if (!base || ex.id === 'fermi_bubbles') continue;
+        const dist = Math.hypot(base.x - sgrBase.x, base.y - sgrBase.y, base.z - sgrBase.z);
+        if (dist > 9000) {
+          // Extragalactic quasars, GW events, Boötes Void & Abell 2218 recede subtly with Hubble flow
+          const hubble = 1 + Math.min(0.4, Math.abs(p) * 0.04);
+          ex.origin = {
+            x: sgrBase.x + (base.x - sgrBase.x) * hubble,
+            y: sgrBase.y + (base.y - sgrBase.y) * hubble,
+            z: sgrBase.z + (base.z - sgrBase.z) * hubble,
+          };
+        } else {
+          // Galactic exotics (Fomalhaut, WR 104, magnetar, double pulsar, SS 433, rogue planet, dark nebula, etc.)
+          const omega = Math.min(1.4, Math.max(0.28, 2900 / Math.max(dist, 500)));
+          ex.origin = this.orbitGalacticPoint(base, sgrBase, p * omega, Math.sin(p * 3.5 + dist * 0.01) * 10);
         }
       }
 

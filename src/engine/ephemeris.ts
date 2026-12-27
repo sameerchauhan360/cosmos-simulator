@@ -196,6 +196,53 @@ export const JPL_J2000_PLANETS: Record<string, JPLElements> = {
     wBar0: 162.8, wBarDot: 0,
     omega0: 300.451, omegaDot: 0,
   },
+  // Additional Extreme TNOs / Sednoids / Plutinos / Cubewanos (JPL/MPC J2000)
+  vp113: {
+    id: 'vp113',
+    a0: 262.0, aDot: 0,
+    e0: 0.6929, eDot: 0,
+    i0: 24.052, iDot: 0,
+    L0: 22.8, LDot: 8.49,
+    wBar0: 24.6, wBarDot: 0,
+    omega0: 90.819, omegaDot: 0,
+  },
+  leleaku: {
+    id: 'leleaku',
+    a0: 1090.0, aDot: 0,
+    e0: 0.9403, eDot: 0,
+    i0: 11.671, iDot: 0,
+    L0: 185.0, LDot: 1.00,
+    wBar0: 18.8, wBarDot: 0,
+    omega0: 300.995, omegaDot: 0,
+  },
+  ixion: {
+    id: 'ixion',
+    a0: 39.649, aDot: 0,
+    e0: 0.2412, eDot: 0,
+    i0: 19.600, iDot: 0,
+    L0: 279.6, LDot: 144.20,
+    wBar0: 11.0, wBarDot: 0,
+    omega0: 71.031, omegaDot: 0,
+  },
+  varuna: {
+    id: 'varuna',
+    a0: 42.905, aDot: 0,
+    e0: 0.0562, eDot: 0,
+    i0: 17.211, iDot: 0,
+    L0: 97.8, LDot: 128.10,
+    wBar0: 8.8, wBarDot: 0,
+    omega0: 97.376, omegaDot: 0,
+  },
+  // Parker Solar Probe (high-eccentricity inner solar orbit q ≈ 0.046 AU)
+  parker_probe: {
+    id: 'parker_probe',
+    a0: 0.388, aDot: 0,
+    e0: 0.881, eDot: 0,
+    i0: 3.40, iDot: 0,
+    L0: 45.0, LDot: 148940.0,
+    wBar0: 110.0, wBarDot: 0,
+    omega0: 35.0, omegaDot: 0,
+  },
   comet_67p: {
     id: 'comet_67p',
     a0: 3.4628, aDot: 0,
@@ -370,6 +417,8 @@ export const REAL_ROTATION_HOURS: Record<string, number> = {
   orcus: 13.188,
   gonggong: 22.40,
   chariklo: 7.004,
+  ixion: 15.9,
+  varuna: 6.3436,
 };
 
 /** Real physical planet/star radii in AU for True-Scale (1:1) mode! */
@@ -396,6 +445,10 @@ export const REAL_RADII_AU: Record<string, number> = {
   orcus: 458e3 / 1.495978707e11,
   gonggong: 615e3 / 1.495978707e11,
   chariklo: 125e3 / 1.495978707e11,
+  vp113: 287e3 / 1.495978707e11,
+  leleaku: 150e3 / 1.495978707e11,
+  ixion: 354e3 / 1.495978707e11,
+  varuna: 334e3 / 1.495978707e11,
 };
 
 /**
@@ -447,12 +500,13 @@ export function getIAUPoleVectorThree(bodyId: string): { x: number; y: number; z
   return { x: xEcl, y: zEcl, z: -yEcl };
 }
 
-/** Exact IAU WGCCRE prime-meridian spin angle W(d) in radians for any UTC Date */
+/** Exact IAU WGCCRE prime-meridian spin angle W(d) + equatorial ascending node (α₀ + 90°) offset (rad) */
 export function computeIAUSpinAngleRad(bodyId: string, date: Date): number {
   const iau = IAU_POLE_DATA[bodyId];
   if (!iau) return 0;
   const d = dateToJulianDate(date) - 2451545.0;
-  const deg = (((iau.w0Deg + iau.wDotDegDay * d) % 360) + 360) % 360;
+  const nodeOffsetDeg = iau.raDeg + 90.0;
+  const deg = (((nodeOffsetDeg + iau.w0Deg + iau.wDotDegDay * d) % 360) + 360) % 360;
   return (deg * Math.PI) / 180;
 }
 
@@ -518,6 +572,10 @@ export const MAJOR_MOON_SPECS: MoonEpochSpec[] = [
   { id: 'amalthea', hostId: 'jupiter', texKind: 'callisto', color: '#b45a48', radiusScale: 0.07,  orbitR: 1.42, ecc: 0.0032, inclDeg: 0.37, l0Deg: 25.0,  nDegDay: 722.631, equatorialFrame: true, irregular: true },
   { id: 'hyperion', hostId: 'saturn',  texKind: 'moon',     color: '#a89f91', radiusScale: 0.08,  orbitR: 4.95, ecc: 0.123,  inclDeg: 0.43, l0Deg: 290.0, nDegDay: 16.920,  equatorialFrame: true, irregular: true },
   { id: 'nereid',   hostId: 'neptune', texKind: 'moon',     color: '#cbd5e1', radiusScale: 0.085, orbitR: 4.15, ecc: 0.751,  inclDeg: 7.23, l0Deg: 64.0,  nDegDay: 0.9996,  equatorialFrame: true, irregular: true },
+  // Saturn Ring Shepherd Moons (F-ring & Keeler gap shepherds!)
+  { id: 'prometheus', hostId: 'saturn', texKind: 'moon', color: '#cbd5e1', radiusScale: 0.032, orbitR: 2.30, ecc: 0.0022, inclDeg: 0.008, l0Deg: 112.0, nDegDay: 587.285, equatorialFrame: true, irregular: true },
+  { id: 'pandora',    hostId: 'saturn', texKind: 'moon', color: '#cbd5e1', radiusScale: 0.028, orbitR: 2.36, ecc: 0.0042, inclDeg: 0.050, l0Deg: 245.0, nDegDay: 572.789, equatorialFrame: true, irregular: true },
+  { id: 'daphnis',    hostId: 'saturn', texKind: 'moon', color: '#e2e8f0', radiusScale: 0.022, orbitR: 2.24, ecc: 0.00003, inclDeg: 0.004, l0Deg: 310.0, nDegDay: 606.21, equatorialFrame: true, irregular: true },
 ];
 
 /** Exact IAU / Meeus Greenwich Mean Sidereal Time (GMST) in radians for any UTC Date */

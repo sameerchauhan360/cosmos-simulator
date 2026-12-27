@@ -133,7 +133,7 @@
         </section>
 
         <section class="panel-section">
-          <h3>Known Universe Atlas (38 Objects)</h3>
+          <h3 id="atlas-heading">Known Universe Atlas</h3>
           <p class="hint-text">Star systems, moons, quasars, GW mergers, kilonova, TDE, proto-disks, dark nebulae,
             clusters &amp; galaxies.</p>
           <div id="atlas-list" class="atlas-list"></div>
@@ -145,6 +145,7 @@
             <input id="ephemeris-date" type="date"
               style="flex:1; background:rgba(15,23,42,0.85); border:1px solid var(--border); border-radius:7px; padding:4px 7px; color:var(--text);" />
             <button id="btn-today" type="button" class="btn-small">Today</button>
+            <button id="btn-realtime" type="button" class="btn-small" aria-pressed="false" title="Lock to exact live UTC wall clock (1s = 1s)">Live</button>
           </div>
           <label class="check-row" for="chk-true-scale">
             <input id="chk-true-scale" type="checkbox" />
@@ -188,6 +189,28 @@
           <label class="check-row" for="chk-cosmic-drift">
             <input id="chk-cosmic-drift" type="checkbox" />
             <span>Cosmic Drift (Helical Galactic Motion)</span>
+          </label>
+          <label class="check-row" for="chk-light-delay">
+            <input id="chk-light-delay" type="checkbox" />
+            <span>Light-Travel Delay (t − d/c)</span>
+          </label>
+          <label class="check-row" for="chk-celestial-grids">
+            <input id="chk-celestial-grids" type="checkbox" />
+            <span>RA/Dec &amp; Galactic Grids</span>
+          </label>
+          <label class="check-row" for="chk-magnetospheres">
+            <input id="chk-magnetospheres" type="checkbox" />
+            <span>Magnetospheres &amp; Van Allen Belts</span>
+          </label>
+          <label class="field-stack" for="wavelength-select">
+            <span>Wavelength Band</span>
+            <select id="wavelength-select">
+              <option value="visible" selected>Visible (Optical)</option>
+              <option value="ir">Infrared (Dust &amp; Cool Stars)</option>
+              <option value="xray">X-Ray (Compact Objects &amp; Hot Gas)</option>
+              <option value="gamma">Gamma-Ray (Fermi Bubbles &amp; Pulsars)</option>
+              <option value="radio">Radio (Jets, Lobes &amp; Pulsars)</option>
+            </select>
           </label>
           <label class="check-row" for="chk-grid">
             <input id="chk-grid" type="checkbox" />
@@ -244,6 +267,12 @@
               <span id="fps-readout" class="mono">60 FPS</span>
             </div>
             <canvas id="telemetry-chart" width="270" height="105"></canvas>
+            <div style="margin-top:8px; font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">H–R Diagram (All Stars)</div>
+            <canvas id="hr-canvas" width="270" height="96" style="width:100%; border-radius:6px; margin-top:4px;"></canvas>
+            <div style="margin-top:8px; font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Blackbody Spectrum</div>
+            <canvas id="bb-canvas" width="270" height="84" style="width:100%; border-radius:6px; margin-top:4px;"></canvas>
+            <div style="margin-top:8px; font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Transit Light Curve</div>
+            <canvas id="transit-canvas" width="270" height="72" style="width:100%; border-radius:6px; margin-top:4px;"></canvas>
           </div>
         </section>
 

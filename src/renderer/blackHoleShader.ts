@@ -136,6 +136,7 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
           uDiskTilt[0][2], uDiskTilt[1][2], uDiskTilt[2][2]
         );
         vec3 w = normalize(tiltInv * diskDir);
+        vec3 res = vec3(0.0);
         if (uHasSky > 0.5) {
           // Apply exact inverse of skyMesh's 60.2° Galactic->Ecliptic orientation matrix!
           vec3 n = normalize(uSkyInvMat * w);
@@ -143,12 +144,14 @@ export function createRaymarchedBlackHoleMaterial(): THREE.ShaderMaterial {
           float u = fract(atan(n.z, -n.x) / (2.0 * 3.14159265) + 1.0);
           float v = asin(clamp(n.y, -1.0, 1.0)) / 3.14159265 + 0.5;
           vec3 tex = texture2D(uSkyTex, vec2(u, v)).rgb;
-          return pow(max(tex, vec3(0.0)), vec3(1.25)) * 1.15;
+          res = pow(max(tex, vec3(0.0)), vec3(1.45)) * 0.78;
+        } else {
+          float bq = (w.y * 0.9 + w.x * 0.25) * 4.5;
+          float band = exp(-(bq * bq));
+          float n = fbm(w * 6.0);
+          res = vec3(0.09, 0.13, 0.22) * band * n * 0.55;
         }
-        float bq = (w.y * 0.9 + w.x * 0.25) * 4.5;
-        float band = exp(-(bq * bq));
-        float n = fbm(w * 6.0);
-        return vec3(0.09, 0.13, 0.22) * band * n * 0.55;
+        return res;
       }
 
       void main() {

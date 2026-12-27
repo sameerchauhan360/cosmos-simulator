@@ -329,8 +329,8 @@ export function getPlanetTextures(kind: PlanetTextureKind, baseHex = '#8899bb', 
 
   const isHero =
     kind === 'earth' || kind === 'jupiter' || kind === 'saturn' || kind === 'mars';
-  const w = isHero ? 512 : 384;
-  const h = isHero ? 256 : 192;
+  const w = isHero ? 512 : 768;
+  const h = isHero ? 256 : 384;
 
   const albedoCanvas = document.createElement('canvas');
   albedoCanvas.width = w;
@@ -888,24 +888,45 @@ export function getStarFlareTexture(): THREE.CanvasTexture {
   return flareSpriteCache;
 }
 
-/** Soft irregular gas puff texture for volumetric galactic nebulae & dust lanes */
+/** Rich multi-octave wispy fBM gas cloud texture for Hubble/JWST volumetric nebulae & galaxy dust lanes */
 export function getNebulaPuffTexture(): THREE.CanvasTexture {
   if (dustSpriteCache) return dustSpriteCache;
-  const size = 128;
+  const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const c = size / 2;
-  const g = ctx.createRadialGradient(c, c, 0, c, c, c);
-  g.addColorStop(0.0, 'rgba(255,255,255,0.62)');
-  g.addColorStop(0.32, 'rgba(255,255,255,0.28)');
-  g.addColorStop(0.68, 'rgba(255,255,255,0.06)');
-  g.addColorStop(1.0, 'rgba(255,255,255,0.0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  const half = size * 0.5;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x - half) / half;
+      const dy = (y - half) / half;
+      const r = Math.hypot(dx, dy);
+      if (r >= 1.0) continue;
+
+      // Domain-warped wispy filaments using our existing 3D noise helpers
+      const wx = fbm3(dx * 2.2 + 1.3, dy * 2.2 - 0.7, 0.4, 71, 4);
+      const wy = fbm3(dx * 2.2 - 0.9, dy * 2.2 + 1.8, 1.2, 83, 4);
+      const wisp = fbm3(dx * 3.1 + wx * 1.35, dy * 3.1 + wy * 1.35, 0.8, 97, 5);
+      const ridge = ridged3(dx * 2.6 + wx * 0.8, dy * 2.6 + wy * 0.8, 1.5, 113, 3);
+
+      const radial = Math.pow(Math.max(0, 1 - r), 2.15);
+      const alpha = clamp((0.28 + 0.58 * wisp + 0.34 * ridge) * radial * 0.86, 0, 1);
+      const lum = clamp(205 + Math.round(50 * ridge), 180, 255);
+      const idx = (y * size + x) * 4;
+      d[idx] = lum;
+      d[idx + 1] = lum;
+      d[idx + 2] = lum;
+      d[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
 
   dustSpriteCache = new THREE.CanvasTexture(canvas);
   dustSpriteCache.colorSpace = THREE.SRGBColorSpace;
+  dustSpriteCache.needsUpdate = true;
   return dustSpriteCache;
 }
