@@ -1355,16 +1355,8 @@ export class CosmosEngine {
       w.config.paused = false;
       w.stepFrame();
     }
-    // Enforce true Earth-bound hierarchical Moon orbit & exact analytical Parker Solar Probe orbit after N-body step!
+    // Enforce true Earth-bound hierarchical Moon orbit after N-body step!
     this.syncMoonToEarth();
-    const solar = this.getRegion('solar_system');
-    const parker = solar?.world.bodies.find((b) => b.id === 'parker_probe');
-    const sun = solar?.world.bodies.find((b) => b.id === 'sun');
-    if (solar && parker && sun) {
-      const sv = computePlanetStateJ2000(JPL_J2000_PLANETS.parker_probe, new Date(this.epochDateMs + solar.world.simTime * 365.25 * 86400000), sun.mass);
-      parker.x = sun.x + sv.x; parker.y = sun.y + sv.y; parker.z = sun.z + sv.z;
-      parker.vx = sun.vx + sv.vx; parker.vy = sun.vy + sv.vy; parker.vz = sun.vz + sv.vz;
-    }
     for (const g of this.galaxies) {
       g.phase += g.spinSpeed * dtReal * this.globalSpeedMult * this.globalTimeDir;
     }

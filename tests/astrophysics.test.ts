@@ -329,8 +329,8 @@ describe('JPL J2000 Ephemeris, Real Sky Coordinates & Analytical GR', () => {
     expect(solar.world.bodies.filter((b) => b.id.startsWith('ntrojan_')).length).toBe(16);
     expect(solar.world.bodies.filter((b) => b.id.startsWith('hilda_')).length).toBe(36);
 
-    // Additional TNOs & Parker Solar Probe present
-    for (const id of ['ixion', 'varuna', 'vp113', 'leleaku', 'parker_probe']) {
+    // Additional TNOs present
+    for (const id of ['ixion', 'varuna', 'vp113', 'leleaku']) {
       expect(solar.world.bodies.find((b) => b.id === id)).toBeDefined();
     }
 

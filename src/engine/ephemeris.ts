@@ -233,16 +233,6 @@ export const JPL_J2000_PLANETS: Record<string, JPLElements> = {
     wBar0: 8.8, wBarDot: 0,
     omega0: 97.376, omegaDot: 0,
   },
-  // Parker Solar Probe (high-eccentricity inner solar orbit q ≈ 0.046 AU)
-  parker_probe: {
-    id: 'parker_probe',
-    a0: 0.388, aDot: 0,
-    e0: 0.881, eDot: 0,
-    i0: 3.40, iDot: 0,
-    L0: 45.0, LDot: 148940.0,
-    wBar0: 110.0, wBarDot: 0,
-    omega0: 35.0, omegaDot: 0,
-  },
   comet_67p: {
     id: 'comet_67p',
     a0: 3.4628, aDot: 0,
@@ -287,17 +277,17 @@ export function dateToJulianDate(date: Date): number {
   return date.getTime() / 86400000 + 2440587.5;
 }
 
-/** Solve Kepler's equation M = E - e * sin(E) via Newton–Raphson to < 1e-12 rad */
+/** Solve Kepler's equation M = E - e * sin(E) via damped Newton–Raphson to < 1e-12 rad */
 export function solveKepler(meanAnomalyRad: number, e: number): number {
   let M = meanAnomalyRad % (2 * Math.PI);
   if (M > Math.PI) M -= 2 * Math.PI;
   if (M < -Math.PI) M += 2 * Math.PI;
 
-  let E = e < 0.8 ? M : Math.PI;
-  for (let iter = 0; iter < 12; iter++) {
+  let E = e < 0.8 ? M + e * Math.sin(M) : (M === 0 ? 0 : Math.sign(M) * Math.min(Math.PI, Math.abs(M) + 0.85 * e));
+  for (let iter = 0; iter < 32; iter++) {
     const f = E - e * Math.sin(E) - M;
     const fp = 1 - e * Math.cos(E);
-    const delta = f / fp;
+    const delta = Math.max(-0.8, Math.min(0.8, f / Math.max(fp, 1e-8)));
     E -= delta;
     if (Math.abs(delta) < 1e-12) break;
   }

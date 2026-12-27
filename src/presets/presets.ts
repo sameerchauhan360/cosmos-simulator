@@ -450,20 +450,11 @@ export const PRESETS: PresetDefinition[] = [
         physicalRadius: 150e3 / SI.AU_M, visualRadius: 0.125, color: '#b89488', units,
       });
 
-      const parkerProbe = createOrbitingBody({
-        id: 'parker_probe', name: 'Parker Solar Probe', kind: 'comet', parent: sun,
-        description: 'Closest human spacecraft to the Sun (q ≈ 0.046 AU, e = 0.881).',
-        massMsun: 0, semiMajorAu: 0.388, eccentricity: 0.881,
-        inclinationDeg: 3.40, phaseRad: 1.0,
-        physicalRadius: 1e-8, visualRadius: 0.065, color: '#fde047', units,
-        isTestParticle: true,
-      });
-
       bodies.push(
         mercury, venus, earth, moon, mars, vesta, ceres, pallas,
         jupiter, saturn, chariklo, uranus, neptune,
         pluto, orcus, ixion, haumea, varuna, quaoar, makemake, gonggong, eris, vp113, sedna, leleaku,
-        halley, comet67p, haleBopp, oumuamua, borisov, parkerProbe,
+        halley, comet67p, haleBopp, oumuamua, borisov,
       );
 
       // Main Asteroid Belt with REAL Kirkwood Gaps (3:1 @ 2.50 AU, 5:2 @ 2.82 AU, 7:3 @ 2.95 AU, 2:1 @ 3.27 AU!)

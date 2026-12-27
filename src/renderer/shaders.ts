@@ -345,7 +345,8 @@ export function createEarthLikeMaterial(opts: {
           float hexAngle = atan(vLocalPos.z, vLocalPos.x);
           float rPole = length(vLocalPos.xz);
           float hexEdge = 0.24 + 0.028 * cos(6.0 * hexAngle);
-          float hexBand = exp(-pow((rPole - hexEdge) * 26.0, 2.0));
+          float dh = (rPole - hexEdge) * 26.0;
+          float hexBand = exp(-(dh * dh));
           float vortex = smoothstep(0.975, 0.996, vLocalPos.y);
           albedo = mix(albedo, vec3(0.28, 0.44, 0.48), hexBand * 0.42 + vortex * 0.55);
         }
@@ -412,14 +413,14 @@ export function createEarthLikeMaterial(opts: {
 
         float rough = uHasRough > 0.5 ? texture2D(uRoughMap, vUv).r : 0.92;
         float specPow = mix(64.0, 5.0, rough);
-        float spec = pow(max(dot(N, H), 0.0), specPow) * (1.0 - rough) * max(ndotl, 0.0) * 1.05 * cloudShadow * eclipseLight;
+        float spec = pow(max(dot(N, H), 1e-5), specPow) * (1.0 - rough) * max(ndotl, 0.0) * 1.05 * cloudShadow * eclipseLight;
 
         float termQ = dot(N, L) * 6.5;
         float terminator = exp(-(termQ * termQ)) * uAtmoStr;
         vec3 twilight = vec3(1.0, 0.42, 0.18) * terminator * 0.16;
 
-        float ndotv = max(dot(N, V), 0.0);
-        float fresnel = pow(1.0 - ndotv, 3.6);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = pow(max(1.0 - ndotv, 1e-5), 3.6);
         vec3 dayAtmo = uAtmoCol * fresnel * smoothstep(-0.18, 0.48, ndotl) * uAtmoStr * 0.78 * (0.3 + 0.7 * eclipseLight);
 
         vec3 rBounce = albedo * vec3(0.95, 0.86, 0.7) * uRingShine * smoothstep(0.1, -0.8, ndotl) * 0.12;

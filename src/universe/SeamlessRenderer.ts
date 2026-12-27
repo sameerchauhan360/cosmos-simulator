@@ -780,8 +780,8 @@ export class SeamlessRenderer {
           varying vec3 vN;
           varying vec3 vV;
           void main() {
-            float d = abs(dot(normalize(vN), normalize(vV)));
-            float soft = smoothstep(0.0, 0.72, d) * pow(1.0 - d, 2.2);
+            float d = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
+            float soft = smoothstep(0.0, 0.72, d) * pow(max(1.0 - d, 1e-5), 2.2);
             gl_FragColor = vec4(uColor * soft * uOpacity * 3.0, soft * uOpacity);
           }
         `,
@@ -2130,7 +2130,7 @@ export class SeamlessRenderer {
       }
 
       // Delicate feathered anti-solar comet ion & dust tails (narrow at coma, fading smoothly outward!)
-      if ((body.kind === 'comet' && body.id !== 'oumuamua' && body.id !== 'parker_probe') || body.id === 'k1520_b') {
+      if ((body.kind === 'comet' && body.id !== 'oumuamua') || body.id === 'k1520_b') {
         const tailGrp = new THREE.Group();
         // Cylinder top (y=+h/2, uv.y=1) sits at coma (narrow); bottom (y=-h/2, uv.y=0) fans outward and fades to 0!
         const ionGeo = new THREE.CylinderGeometry(0.05, 0.36, 7.2, 16, 1, true);
